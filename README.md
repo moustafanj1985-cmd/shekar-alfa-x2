@@ -96,3 +96,8 @@ python collector.py
 - هدف ۶۵ جلسه معاملاتی مربوط به کندل روزانه است. تاریخچه ریزمعاملات درون‌روزی همچنان با تنظیم `INTRADAY_HISTORY_SESSIONS` و سقف ۳۰ جلسه کنترل می‌شود.
 - دکمه «پایش هوشمند» وضعیت فعال‌بودن پایش را در `data/monitoring.json` ذخیره می‌کند. collector پس از هر snapshot معتبر، شروط X2 را در سمت سرور ارزیابی و هشدارهای جدید را در `data/monitoring-alerts.json` نگهداری می‌کند؛ فهرست هشدارها پس از راه‌اندازی مجدد نیز باقی می‌ماند.
 - صفحه محلی وضعیت و هشدارهای جدید را از API سرور می‌خواند. اعلان مرورگر فقط وقتی صفحه باز و مجوز اعلان داده شده باشد نمایش داده می‌شود. اعلان مستقل از بازبودن صفحه به زیرساخت Web Push/Service Worker و سرور Push جداگانه نیاز دارد و در این نسخه ادعا نمی‌شود.
+
+
+### Optional Agah proxy (GitHub Actions)
+
+The market collector and endpoint probe support an optional repository secret named `MARKET_PROXY_URL`. To enable it, open **Settings → Secrets and variables → Actions → New repository secret**, set the name to `MARKET_PROXY_URL`, and enter a trusted proxy URL supplied by your provider (for example, an authenticated `http://` or `https://` URL, or a supported `socks5://` / `socks5h://` URL). The workflow uses the proxy for both the Agah diagnostic probe and market collection. If the secret is absent or empty, it continues with a direct connection. Do not use anonymous/free proxies or commit proxy credentials to the repository. The URL and credentials are not printed in workflow logs.
