@@ -66,7 +66,7 @@ button{white-space:normal}
 <section class="card" id="symbolDetail" style="display:none">
 <h3 id="symbolDetailTitle">پرونده اختصاصی نماد</h3>
 <div class="row"><input id="chartSearch" list="chartSearchOptions" placeholder="جستجوی نماد یا نام شرکت" aria-label="جستجوی نماد برای پرونده اختصاصی"><datalist id="chartSearchOptions"></datalist><select id="chartSymbol"><option value="">ابتدا داده‌ها را دریافت کن</option></select><span id="chartSummary" class="muted">کندل روزانه و اندیکاتورها پس از دریافت سابقه نمایش داده می‌شوند.</span></div>
-<div class="row" id="chartTimeframeControls" style="margin-top:10px;align-items:center"><b>تایم‌فریم نمودار:</b><button type="button" data-timeframe="1d" class="active">روزانه</button><button type="button" data-timeframe="45m">۴۵ دقیقه</button><button type="button" data-timeframe="15m">۱۵ دقیقه</button><button type="button" data-timeframe="5m">۵ دقیقه</button><span class="muted">با انتخاب تایم‌فریم، همان نماد در نمودار اصلی بارگذاری می‌شود.</span></div>
+<div class="scroll" style="margin-top:10px"><table id="chartTimeframeTable" style="min-width:0;width:100%;table-layout:fixed"><thead><tr><th style="width:35%">تنظیم نمودار</th><th>انتخاب تایم‌فریم</th></tr></thead><tbody><tr><td><label for="chartTimeframeSelect">بازه زمانی کندل</label></td><td><select id="chartTimeframeSelect" aria-label="انتخاب تایم‌فریم نمودار" style="width:100%"><option value="1d" selected>روزانه</option><option value="45m">۴۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="5m">۵ دقیقه</option></select></td></tr></tbody></table></div><p class="muted">با تغییر گزینه، همان نماد در نمودار اصلی با تایم‌فریم انتخاب‌شده بارگذاری می‌شود.</p>
 <div id="priceChart" style="overflow:auto;margin-top:12px"></div>
 <div id="indicatorReadout" class="row muted"></div><div id="intradayReadout" class="row muted"></div><h4>حمایت‌ها و مقاومت‌های محاسبه‌شده</h4><div id="srReadout" class="muted">پس از دریافت کندل کامل OHLC نمایش داده می‌شود.</div>
 </section>
@@ -492,10 +492,8 @@ $('scanIntraday').addEventListener('click',scanIntradayUniverse);
 $('showCandidates').addEventListener('click',()=>{$('query').value='';$('symbolFilter').value='';$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
-$('chartTimeframeControls').addEventListener('click',e=>{
- const button=e.target.closest('button[data-timeframe]');if(!button)return;
- chartTimeframe=button.dataset.timeframe;
- $('chartTimeframeControls').querySelectorAll('button[data-timeframe]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',b===button?'true':'false');});
+$('chartTimeframeSelect').addEventListener('change',e=>{
+ chartTimeframe=e.target.value||'1d';
  drawSelectedChart();
 });
 $('chartSymbol').addEventListener('change',()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x)$('chartSearch').value=x.name;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
