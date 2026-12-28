@@ -621,9 +621,9 @@ def fetch_tsetmc_trade_rows(session, ins_code, date_text, today_text, headers):
             rows = payload.get(key) if isinstance(payload, dict) else None
             if isinstance(rows, list) and rows:
                 return rows, diagnostics
-            diagnostics.append(url.rsplit("/", 2)[-2:] .__str__() + ": خالی")
+            diagnostics.append("/".join(url.rstrip("/").split("/")[-2:]) + ": خالی")
         except Exception as exc:
-            diagnostics.append(url.rsplit("/", 2)[-2:] .__str__() + ": " + str(exc)[:100])
+            diagnostics.append("/".join(url.rstrip("/").split("/")[-2:]) + ": " + str(exc)[:100])
     return [], diagnostics
 
 
@@ -733,7 +733,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     diagnostics = []
     for date_text in dates:
         cached = cached_sessions.get(date_text) if date_text != today_text else None
-        if isinstance(cached, dict) and isinstance(cached.get("bars"), dict):
+        if isinstance(cached, dict) and cached.get("closed") is True and isinstance(cached.get("bars"), dict):
             session_bars = cached["bars"]
             tick_count = int(cached.get("tickCount") or 0)
         else:
@@ -745,7 +745,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
                 key: aggregate_tsetmc_ticks(ticks, date_text, minutes, session_closed, now_minute)
                 for key, minutes in (("45m", 45), ("15m", 15), ("5m", 5))
             }
-            cached_sessions[date_text] = {"tickCount": tick_count, "bars": session_bars}
+            cached_sessions[date_text] = {"tickCount": tick_count, "bars": session_bars, "closed": session_closed}
             time.sleep(0.08)
         if tick_count:
             days_with_trades += 1
