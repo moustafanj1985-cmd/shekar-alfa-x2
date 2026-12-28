@@ -84,6 +84,13 @@ def main():
         raise RuntimeError("Market symbols/date missing from data/market.json")
 
     CANDLE_DIR.mkdir(parents=True, exist_ok=True)
+    previous_status = {}
+    if STATUS_FILE.exists():
+        try:
+            previous_status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            previous_status = {}
+    same_market_day = previous_status.get("marketDate") == market_date
     session = requests.Session()
     session.headers.update({
         "Accept": "application/json",
@@ -105,6 +112,14 @@ def main():
             continue
         total += 1
         target = CANDLE_DIR / (isin + ".json")
+        if same_market_day and target.exists():
+            try:
+                cached = json.loads(target.read_text(encoding="utf-8"))
+                if cached.get("marketDate") == market_date and cached.get("candleCount", 0) >= 50:
+                    success += 1
+                    continue
+            except Exception:
+                pass
         encoded = urllib.parse.quote(symbol, safe="")
         url = f"{BASE}/{encoded}/candles?range=1y&interval=daily"
         headers = {"Referer": f"https://tindex.app/en/stocks/{encoded}/chart/"}
@@ -155,6 +170,33 @@ def main():
             }, ensure_ascii=False))
         time.sleep(PAUSE_SECONDS)
 
+    # Store daily market-wide and industry index history for regime confirmation.
+    market_indices = {}
+    sector_indices = {}
+    for slug in MARKET_INDEX_SLUGS + SECTOR_INDEX_SLUGS:
+        encoded_slug = urllib.parse.quote(slug, safe="")
+        index_url = f"https://tindex.app/_data/indicators/{encoded_slug}/history/?range=6m&lang=en"
+        try:
+            response = session.get(index_url, headers={"Referer": "https://tindex.app/en/indicators/tse-sectors/"}, timeout=TIMEOUT_SECONDS)
+            response.raise_for_status()
+            result = response.json()
+            if not result.get("success") or not (result.get("data") or {}).get("points"):
+                raise RuntimeError(result.get("message") or "No index history")
+            target_map = market_indices if slug in MARKET_INDEX_SLUGS else sector_indices
+            target_map[slug] = result["data"]
+        except Exception as exc:
+            print("INDEX_ERROR", slug, type(exc).__name__, str(exc)[:160])
+        time.sleep(0.35)
+
+    indices_record = {
+        "marketDate": market_date,
+        "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "source": "Tindex public history route",
+        "marketIndices": market_indices,
+        "sectorIndices": sector_indices,
+    }
+    INDICES_FILE.write_text(json.dumps(indices_record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
     status = {
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -168,6 +210,9 @@ def main():
             and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("candleCount", 0) >= 50
         ),
         "failedCount": len(failed),
+        "marketIndexCount": len(market_indices),
+        "sectorIndexCount": len(sector_indices),
+        "indexHistoryCount": len(market_indices) + len(sector_indices),
         "skippedCount": skipped,
         "failed": failed[:100],
         "elapsedSeconds": round(time.time() - started, 1),
