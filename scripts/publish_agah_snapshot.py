@@ -279,6 +279,26 @@ def technical_analysis(candles, relative_volume=None):
 
     high20 = max(float(c["high"]) for c in bars[-21:-1])
     low20 = min(float(c["low"]) for c in bars[-21:-1])
+    weekly_bars = []
+    for candle in bars:
+        try:
+            dt = datetime.strptime(str(candle["time"])[:10], "%Y-%m-%d").date()
+            iso = dt.isocalendar()
+            week_key = (iso.year, iso.week)
+        except Exception:
+            continue
+        if weekly_bars and weekly_bars[-1][0] == week_key:
+            weekly_bars[-1] = (week_key, float(candle["close"]))
+        else:
+            weekly_bars.append((week_key, float(candle["close"])))
+    weekly_closes = [x[1] for x in weekly_bars]
+    weekly_sma10 = sum(weekly_closes[-10:]) / 10 if len(weekly_closes) >= 10 else None
+    weekly_sma20 = sum(weekly_closes[-20:]) / 20 if len(weekly_closes) >= 20 else None
+    weekly_trend_pass = bool(weekly_sma10 is not None and weekly_sma20 is not None
+                             and weekly_closes[-1] > weekly_sma10 > weekly_sma20)
+    weekly_change4w = ((weekly_closes[-1] / weekly_closes[-5] - 1) * 100
+                       if len(weekly_closes) >= 5 and weekly_closes[-5] else None)
+
     candle_range = float(lastbar["high"]) - float(lastbar["low"])
     close_location = ((last - float(lastbar["low"])) / candle_range) if candle_range > 0 else 0
     bullish_candle = last > float(lastbar["open"]) and close_location >= 0.65
@@ -297,7 +317,7 @@ def technical_analysis(candles, relative_volume=None):
     score = trend_points + structure_points + momentum_points + volume_points + candle_points + adx_points
     trend_ok = last > sma20 and sma20 > sma50
     technical_pass = trend_ok and score >= 60
-    final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger
+    final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger and weekly_trend_pass
     return {
         "available": True, "candleCount": len(bars), "lastClose": last,
         "sma20": sma20, "sma50": sma50, "rsi14": rsi,
@@ -305,6 +325,8 @@ def technical_analysis(candles, relative_volume=None):
         "volumeAvg20": vol_avg20, "relativeVolume20": relvol if vol_avg20 is not None else None,
         "relativeVolume30": relvol,
         "closeLocation": close_location, "bullishCandle": bullish_candle, "adx14": adx,
+        "weeklySma10": weekly_sma10, "weeklySma20": weekly_sma20,
+        "weeklyTrendPass": weekly_trend_pass, "weeklyChange4wPct": weekly_change4w,
         "breakout20": breakout, "breakoutConfirmed": breakout_confirmed,
         "pullbackRebound": rebound, "entryTrigger": entry_trigger,
         "score": score, "trendPoints": trend_points, "structurePoints": structure_points,
