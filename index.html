@@ -220,17 +220,17 @@ function analyzeBrowserIntraday(allBars,interval){
  return {available:true,pass:passed,candleCount:bars.length,lastTime:last.time,lastClose:closes.at(-1),smaShort:average,bullishCandle:bullish,reason,candles:allBars};
 }
 function renderIntradayReadout(x){
- const button=$('runIntraday');const dailyOk=isTechnicalDiscovery(x);const busy=Object.keys(intradayLoading).some(k=>k.startsWith(x.id+'_'));
- if(button){button.disabled=!dailyOk||busy;button.textContent=busy?'در حال دریافت معاملات…':x.intraday?.timeframes?'به‌روزرسانی بررسی ۴۵، ۱۵ و ۵ دقیقه':'بررسی دستی تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه';}
+ const button=$('runIntraday');const dailyOk=Array.isArray(x.candles)&&x.candles.length>=20&&!!x.candles.at(-1)?.time;const busy=Object.keys(intradayLoading).some(k=>k.startsWith(x.id+'_'));
+ if(button){button.disabled=!dailyOk||busy;button.textContent=busy?'در حال دریافت معاملات…':x.intraday?.timeframes?'به‌روزرسانی بررسی ۴۵، ۱۵ و ۵ دقیقه':'بررسی دستی همین نماد در تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه';}
  const chartHost=$('intradayCharts');
- if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'بررسی درون‌روزی هنوز اجرا نشده است؛ برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه، دکمه بالا را بزن.':'ابتدا باید غربال تکنیکال روزانه این نماد تأیید شود.')+'</div>';if(chartHost)chartHost.innerHTML='';return;}
+ if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه فقط همین نماد را بررسی کن؛ دکمه بالا را بزن.':'ابتدا تاریخچه کندلی روزانه همین نماد باید دریافت شود.')+'</div>';if(chartHost)chartHost.innerHTML='';return;}
  const frames=x.intraday?.timeframes||{};
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
- const header=dailyOk?'نتیجه بررسی پس از عبور از فیلتر روزانه'+(x.intraday?.sessionStatus?' · '+x.intraday.sessionStatus:'')+(x.intraday?.source?' · منبع: '+x.intraday.source:''):'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
+ const header='نتیجه بررسی اختصاصی نماد '+x.name+(x.intraday?.sessionStatus?' · '+x.intraday.sessionStatus:'')+(x.intraday?.source?' · منبع: '+x.intraday.source:'');
  $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>'+header+'</b><br>'+labels.map(([key,label])=>{
-  const v=frames[key],state=!dailyOk?'منتظر تأیید روزانه':!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
-  const detail=!dailyOk?'ابتدا باید شروط کامل کندل روزانه تأیید شود':v?.reason||'هنوز برای این نماد دریافت نشده';
-  return '<span class="stat" title="'+esc(detail)+'">'+label+'<b class="'+(dailyOk&&v?.pass?'ok':dailyOk&&v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(detail)+'</small></span>';
+  const v=frames[key],state=!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
+  const detail=v?.reason||'هنوز برای این نماد دریافت نشده';
+  return '<span class="stat" title="'+esc(detail)+'">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(detail)+'</small></span>';
  }).join('')+'</div>';
  const charts=labels.map(([key,label])=>{
   const v=frames[key],bars=(v?.candles||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0).slice(-80);
@@ -243,7 +243,6 @@ function renderIntradayReadout(x){
  if(chartHost)chartHost.innerHTML=charts;
 }
 async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
- if(!isTechnicalDiscovery(x)){if(!quiet)renderIntradayReadout(x);return}
  const dailyDate=String(x.candles?.at(-1)?.time||'').slice(0,10);
  if(!dailyDate){if(!quiet)renderIntradayReadout(x);return}
  const cacheKey=x.id+'_'+dailyDate,now=Date.now();
@@ -476,7 +475,7 @@ $('scanIntraday').addEventListener('click',scanIntradayUniverse);
 $('showCandidates').addEventListener('click',()=>{$('query').value='';$('symbolFilter').value='';$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
-$('runIntraday').addEventListener('click',async()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(!x||!isTechnicalDiscovery(x))return;const id=++chartRequestId;$('runIntraday').disabled=true;$('runIntraday').textContent='در حال دریافت معاملات…';await loadIntradayForSelected(x,id,false,true);});
+$('runIntraday').addEventListener('click',async()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(!x||!Array.isArray(x.candles)||x.candles.length<20)return;const id=++chartRequestId;$('runIntraday').disabled=true;$('runIntraday').textContent='در حال دریافت معاملات…';await loadIntradayForSelected(x,id,false,true);});
 $('chartSymbol').addEventListener('change',()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x)$('chartSearch').value=x.name;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
 $('rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-symbol]');if(!tr)return;const id=tr.getAttribute('data-symbol');$('chartSymbol').value=id;$('symbolFilter').value=id;render();drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});$('connect').addEventListener('click',load);$('query').addEventListener('input',render);$('filter').addEventListener('input',render);$('filter').addEventListener('change',render);$('symbolFilter').addEventListener('change',()=>{render();const id=$('symbolFilter').value;if(id){$('chartSymbol').value=id;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});}});
 function startApp(){if(window.__shekarAlphaStarted)return;window.__shekarAlphaStarted=true;$('connection').textContent='در حال آغاز دریافت داده بازار…';$('connection').className='warn';load();setInterval(()=>{if(!$('connect').disabled)load()},60000)}
