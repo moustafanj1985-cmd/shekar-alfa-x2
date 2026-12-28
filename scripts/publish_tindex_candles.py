@@ -116,14 +116,14 @@ def main():
         if same_market_day and target.exists():
             try:
                 cached = json.loads(target.read_text(encoding="utf-8"))
-                if cached.get("marketDate") == market_date and cached.get("candleCount", 0) >= 50:
+                if cached.get("marketDate") == market_date and cached.get("historyRange") == "5y":
                     success += 1
                     continue
             except Exception:
                 pass
         slug = TINDEX_SLUG_OVERRIDES.get(symbol, symbol.replace(" ", "-"))
         encoded = urllib.parse.quote(slug, safe="")
-        url = f"{BASE}/{encoded}/candles?range=1y&interval=daily"
+        url = f"{BASE}/{encoded}/candles?range=5y&interval=daily"
         headers = {"Referer": f"https://tindex.app/en/stocks/{encoded}/chart/"}
 
         candles = []
@@ -168,6 +168,7 @@ def main():
                 "symbol": symbol,
                 "marketDate": market_date,
                 "source": "TSETMC via Tindex public chart route",
+                "historyRange": "5y",
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
                 "candleCount": len(candles),
                 "candles": candles,
