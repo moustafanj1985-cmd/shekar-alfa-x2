@@ -207,6 +207,7 @@ def main():
         "symbolsWith50PlusCandles": sum(
             1 for row in market
             if (CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).exists()
+            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("marketDate") == market_date
             and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("candleCount", 0) >= 50
         ),
         "failedCount": len(failed),
