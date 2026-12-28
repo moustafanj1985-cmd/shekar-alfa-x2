@@ -132,6 +132,8 @@ def main():
         "screenerCount": output["screenerCount"],
         "preliminaryCandidateCount": len(prelim),
         "detailStatsCount": len(detail_stats),
+        "screenerFirst": screener[0] if screener else {},
+        "screenerFieldCounts": {field: sum(1 for row in screener if row.get(field) is not None) for field in sorted(screen_fields)},
         "marketDistribution": counts,
         "bytes": OUT.stat().st_size,
     }, ensure_ascii=False))
