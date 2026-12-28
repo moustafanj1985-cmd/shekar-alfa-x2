@@ -57,14 +57,14 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -c "import collector; collector.evaluate_new_x2_signals()"
 
-      - name: Publish refreshed data and alert state to GitHub
+      - name: Publish public market data and deduplication state
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json data/monitoring-alerts.json
+          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json
           if git diff --cached --quiet; then
-            echo "No data or alert-state changes to publish."
+            echo "No public market data or alert-state changes to publish."
             exit 0
           fi
-          git commit -m "chore(data): refresh market snapshot and X2 alert state"
+          git commit -m "chore(data): refresh public market snapshot and X2 alert state"
           git push origin HEAD:main
