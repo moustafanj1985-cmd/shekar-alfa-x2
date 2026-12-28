@@ -39,5 +39,16 @@ jobs:
             echo "Snapshot unchanged; no commit needed."
           else
             git commit -m "Update Agah market snapshot"
-            git push origin main
+            # Rebase over any concurrent website/code commits before publishing.
+            for attempt in 1 2 3; do
+              git pull --rebase origin main
+              if git push origin main; then
+                echo "Snapshot published successfully."
+                exit 0
+              fi
+              echo "Push attempt $attempt failed; retrying after fetching latest main."
+              sleep 3
+            done
+            echo "Could not publish snapshot after 3 attempts."
+            exit 1
           fi
