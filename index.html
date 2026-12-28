@@ -69,7 +69,8 @@ function emptyReportMessage(f){
 function entryPlan(x){
  const t=x.technical||{},sr=x.supportResistance||{},price=num(sr.lastClose)||num(t.lastClose)||num(x.close);
  if(!t.available)return {status:'داده روزانه ناکافی',reason:t.reason||'تاریخچه روزانه معتبر در دسترس نیست'};
- if(!t.finalPass)return {status:'تأیید روزانه انجام نشد',reason:'ابتدا روند و تریگر روزانه، بازار، صنعت و تازگی کندل باید تأیید شوند'};
+ if(!t.technicalScreenPass)return {status:'تأیید تکنیکال روزانه انجام نشد',reason:'ابتدا روند، مومنتوم، MACD، RSI، ADX و تازگی کندل روزانه باید تأیید شوند'};
+ if(!t.finalPass)return {status:'فیلتر نهایی روزانه کامل نیست',reason:'تأیید تریگر، روند هفتگی، شاخص بازار و صنعت هنوز کامل نشده است'};
  if(!sr.available||!price)return {status:'حمایت روزانه تأیید نشده',reason:sr.reason||'حمایت معتبر روزانه یا قیمت مبنا موجود نیست'};
  const frames=x.intraday?.timeframes||{};
  const ordered=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
@@ -170,8 +171,8 @@ function analyzeBrowserIntraday(allBars,interval){
 function renderIntradayReadout(x){
  const frames=x.intraday?.timeframes||{};
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
- const dailyOk=!!x.technical?.finalPass;
- const header=dailyOk?'تأیید مرحله‌ای پس از عبور از فیلتر روزانه':'مرحله ۱: تأیید روزانه هنوز برقرار نیست؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای در برنامه ورود لحاظ نمی‌شود';
+ const dailyOk=!!x.technical?.technicalScreenPass;
+ const header=dailyOk?'تأیید مرحله‌ای پس از عبور از فیلتر روزانه':'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
  $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>'+header+'</b><br>'+labels.map(([key,label])=>{
   const v=frames[key],state=!dailyOk?'منتظر تأیید روزانه':!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
   const detail=!dailyOk?'ابتدا باید شروط کامل کندل روزانه تأیید شود':v?.reason||'هنوز برای این نماد دریافت نشده';
@@ -179,7 +180,7 @@ function renderIntradayReadout(x){
  }).join('')+'</div>';
 }
 async function loadIntradayForSelected(x,requestId){
- if(!x.technical?.finalPass){renderIntradayReadout(x);return}
+ if(!x.technical?.technicalScreenPass){renderIntradayReadout(x);return}
  const dailyDate=String(x.candles?.at(-1)?.time||'').slice(0,10);
  if(!dailyDate){renderIntradayReadout(x);return}
  const cacheKey=x.id+'_'+dailyDate,now=Date.now();
