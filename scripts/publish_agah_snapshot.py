@@ -54,7 +54,7 @@ def main():
         "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "SectorCode", "PToE", "Eps", "Roe",
         "IndividualBuyMinusSellPerCapital", "IndividualBuyPerCapita", "IndividualSellPerCapita",
         "CustomerPowerByFormula", "SuspiciousValue", "MaximumCashFlow", "LastPrice", "TradeQuantity", "TradeCapital",
-        "ReturnOf30DaysAgo", "ReturnOf365DaysAgo",
+        "ReturnOf30DaysAgo", "ReturnOf365DaysAgo", "LastTradeDateTime",
     }
     screener = [
         {column_names.get(str(k), str(k)): v for k, v in row.items()
@@ -108,9 +108,60 @@ def main():
         except Exception as exc:
             detail_stats[isin] = {"error": str(exc)}
 
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
+    market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
+
+    history_path = Path("data/daily-history.json")
+    if history_path.exists():
+        try:
+            history = json.loads(history_path.read_text(encoding="utf-8"))
+        except Exception:
+            history = {"days": []}
+    else:
+        history = {"days": []}
+    days = history.get("days") if isinstance(history.get("days"), list) else []
+    day_record = next((d for d in days if d.get("date") == market_date), None)
+    if day_record is None:
+        day_record = {"date": market_date, "qualifiedIsins": [], "metrics": {}}
+        days.append(day_record)
+
+    qualified_now = {}
+    for row in prelim:
+        isin = row.get("InstrumentIsin")
+        stats = detail_stats.get(isin) or {}
+        avg_value = stats.get("capitalAvg30Days")
+        if isin and isinstance(avg_value, (int, float)) and (row.get("TradeCapital") or 0) > avg_value:
+            qualified_now[isin] = {
+                "symbol": row.get("Symbol"),
+                "pe": row.get("PToE"),
+                "sectorCode": row.get("SectorCode"),
+                "netFlow": row.get("MaximumCashFlow"),
+                "buyerPower": row.get("CustomerPowerByFormula"),
+                "volumeVs30DayAverage": row.get("SuspiciousValue"),
+                "tradeValue": row.get("TradeCapital"),
+                "averageTradeValue30Days": avg_value,
+            }
+    prior = set(day_record.get("qualifiedIsins", []))
+    day_record["qualifiedIsins"] = sorted(prior | set(qualified_now))
+    day_record["metrics"] = {**(day_record.get("metrics") or {}), **qualified_now}
+    day_record["updatedAtUtc"] = fetched_at
+    days = days[-3:]
+    history = {"days": days}
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    history_path.write_text(json.dumps(history, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    confirmation_days = {}
+    for d in days:
+        for isin in d.get("qualifiedIsins", []):
+            confirmation_days[isin] = confirmation_days.get(isin, 0) + 1
+
     output = {
         "source": "Agah public market API",
-        "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "fetchedAtUtc": fetched_at,
+        "marketDate": market_date,
+        "dailyHistoryDates": [d.get("date") for d in days],
+        "confirmationDays": confirmation_days,
         "marketCount": len(market),
         "catalogCount": len(catalog),
         "screenerCount": len(screener),
