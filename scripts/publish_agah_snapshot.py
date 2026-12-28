@@ -26,6 +26,24 @@ HEADERS = {
 OUT = Path("data/market.json")
 PROGRESS_FILE = Path("data/collector-progress.json")
 
+def create_session():
+    """Create a browser-like curl_cffi session with optional trusted market proxy."""
+    from urllib.parse import urlsplit
+
+    session = requests.Session(impersonate="chrome")
+    proxy_url = os.environ.get("MARKET_PROXY_URL", "").strip()
+    if proxy_url:
+        parsed = urlsplit(proxy_url)
+        if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.netloc:
+            raise RuntimeError("MARKET_PROXY_URL must be a valid http(s) or socks5 proxy URL")
+        # Never print the proxy URL: it may contain credentials.
+        session.proxies.update({"http": proxy_url, "https": proxy_url})
+        print("MARKET_PROXY_CONFIGURED: true", flush=True)
+    else:
+        print("MARKET_PROXY_CONFIGURED: false (direct connection)", flush=True)
+    return session
+
+
 def write_progress(stage, percent, completed=None, total=None, message=None):
     payload = {
         "stage": stage, "percent": max(0, min(100, int(percent))),
@@ -874,7 +892,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
 
 def main():
     write_progress("connecting", 3, message="اتصال به منابع عمومی بازار")
-    session = requests.Session(impersonate="chrome")
+    session = create_session()
     market_raw = get_json(session, "market", URLS["market"])
     market = normalize_market_rows(market_raw)
     summary = get_json(session, "summary", URLS["summary"])
