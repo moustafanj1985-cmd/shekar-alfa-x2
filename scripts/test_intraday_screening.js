@@ -94,4 +94,24 @@ assert(source.includes('setIntradaySelectionLock(true)') &&
        source.includes('setIntradaySelectionLock(false)'),
   'selection controls must be locked during scan and restored afterward');
 
-process.stdout.write('PASS: 3 intraday screening scenarios and all 7 report metrics\n');
+const rowClickStart = source.indexOf("$('rows').addEventListener('click'");
+const rowClickEnd = source.indexOf("$('connect').addEventListener('click'", rowClickStart);
+assert(rowClickStart >= 0 && rowClickEnd > rowClickStart, 'table row click handler missing');
+const rowClickHandler = source.slice(rowClickStart, rowClickEnd);
+assert(rowClickHandler.includes("$('chartSymbol').value=id") &&
+       rowClickHandler.includes('drawSelectedChart()'),
+  'clicking a result must open that symbol in the detail chart');
+for (const destructive of ["$('industryFilter').value=", "$('symbolFilter').value=", "$('query').value=", 'render()']) {
+  assert(!rowClickHandler.includes(destructive),
+    'opening a result must not change screener filters or rerender the result list: ' + destructive);
+}
+const chartSelectStart = source.indexOf("$('chartSymbol').addEventListener('change'");
+const chartSelectEnd = source.indexOf("$('rows').addEventListener('click'", chartSelectStart);
+assert(chartSelectStart >= 0 && chartSelectEnd > chartSelectStart, 'chart symbol selector handler missing');
+const chartSelectHandler = source.slice(chartSelectStart, chartSelectEnd);
+assert(!chartSelectHandler.includes("$('filter').value=") &&
+       !chartSelectHandler.includes("$('symbolFilter').value=") &&
+       !chartSelectHandler.includes("$('query').value="),
+  'changing chart symbol must not clear or narrow the screener list');
+
+process.stdout.write('PASS: 3 intraday scenarios, 7 report metrics, and screener list persistence on symbol selection\n');
