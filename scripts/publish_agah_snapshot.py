@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from curl_cffi import requests
@@ -173,7 +174,6 @@ def main():
         and (row.get("SuspiciousValue") or 0) >= 2
     ]
     detail_stats = {}
-    import time
     for row in prelim:
         isin = row.get("InstrumentIsin")
         if not isin:
