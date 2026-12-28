@@ -1,0 +1,35 @@
+name: Test TSETMC MarketWatch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-marketwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check requests openpyxl
+
+      - name: Fetch and inspect TSETMC market watch
+        run: python scripts/test_marketwatch_excel.py
+
+      - name: Upload test result
+        if: always() && hashFiles('marketwatch-test-result.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsetmc-marketwatch-test
+          path: marketwatch-test-result.json
+          if-no-files-found: ignore
+          retention-days: 7
