@@ -34,6 +34,89 @@ def get_json(session, name, url, params=None):
         raise RuntimeError(f"{name}: missing data field")
     return data
 
+
+def get_mofid_candles(session, isin, days=420, limit=120):
+    """Fetch adjusted daily OHLC candles from the public Mofid Bourse View gateway."""
+    now = int(time.time())
+    accept_info = f"{int(time.time() * 1000) * 4564567}.3094776426"
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
+        "Referer": "https://bv.emofid.com/market",
+        "Origin": "https://bv.emofid.com",
+        "accept-info": accept_info,
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+    }
+    response = session.get(
+        "https://bv.emofid.com/gateway/quotes/history",
+        params={"symbol": isin, "resolution": "1D", "from_time": now-days*86400,
+                "to_time": now, "adjusted": "true"},
+        headers=headers, timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("s") != "ok":
+        return []
+    cols = [payload.get(k) or [] for k in ("t", "o", "h", "l", "c", "v", "val")]
+    candles = []
+    for t, o, h, lo, c, v, val in zip(*cols):
+        candles.append({"time": datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d"),
+                        "open": o, "high": h, "low": lo, "close": c,
+                        "volume": v, "value": val})
+    return candles[-limit:]
+
+
+def ema(values, period):
+    if len(values) < period:
+        return None
+    alpha = 2 / (period + 1)
+    out = sum(values[:period]) / period
+    for value in values[period:]:
+        out = value * alpha + out * (1 - alpha)
+    return out
+
+
+def technical_analysis(candles):
+    closes = [float(c["close"]) for c in candles if c.get("close") is not None]
+    if len(closes) < 35:
+        return {"available": False, "reason": "کمتر از ۳۵ کندل معتبر"}
+    sma20 = sum(closes[-20:]) / 20
+    sma50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else None
+    changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
+    gains = [max(x, 0) for x in changes[-14:]]
+    losses = [max(-x, 0) for x in changes[-14:]]
+    avg_gain = sum(gains) / 14
+    avg_loss = sum(losses) / 14
+    rsi = 100 if avg_loss == 0 else 100 - 100 / (1 + avg_gain / avg_loss)
+    ema12, ema26 = ema(closes, 12), ema(closes, 26)
+    macd_line = ema12 - ema26 if ema12 is not None and ema26 is not None else None
+    # Signal EMA is calculated over the full rolling MACD series.
+    macd_series = []
+    for i in range(26, len(closes) + 1):
+        a, b = ema(closes[:i], 12), ema(closes[:i], 26)
+        if a is not None and b is not None:
+            macd_series.append(a-b)
+    signal = ema(macd_series, 9) if len(macd_series) >= 9 else None
+    high20 = max(float(c["high"]) for c in candles[-21:-1] if c.get("high") is not None) if len(candles) >= 21 else None
+    last = closes[-1]
+    return {
+        "available": True, "candleCount": len(closes), "lastClose": last,
+        "sma20": sma20, "sma50": sma50, "rsi14": rsi,
+        "macd": macd_line, "macdSignal": signal,
+        "high20Previous": high20,
+        "aboveSma20": last > sma20,
+        "aboveSma50": last > sma50 if sma50 is not None else None,
+        "bullishMa": sma50 is not None and sma20 > sma50,
+        "macdBullish": macd_line is not None and signal is not None and macd_line > signal,
+        "breakout20": high20 is not None and last > high20,
+        "technicalPass": sma50 is not None and last > sma20 and last > sma50
+                         and sma20 > sma50 and 50 <= rsi <= 70
+                         and macd_line is not None and signal is not None and macd_line > signal,
+    }
+
+
 def main():
     session = requests.Session(impersonate="chrome")
     market = get_json(session, "market", URLS["market"])
@@ -107,6 +190,22 @@ def main():
         except Exception as exc:
             detail_stats[isin] = {"error": str(exc)}
 
+    # OHLC history is fetched only for preliminary candidates to limit upstream load.
+    candles_by_isin = {}
+    technical_stats = {}
+    for row in prelim:
+        isin = row.get("InstrumentIsin")
+        if not isin:
+            continue
+        try:
+            time.sleep(0.35)
+            candles = get_mofid_candles(session, isin)
+            candles_by_isin[isin] = candles
+            technical_stats[isin] = technical_analysis(candles)
+        except Exception as exc:
+            candles_by_isin[isin] = []
+            technical_stats[isin] = {"available": False, "reason": str(exc)[:240]}
+
     fetched_at = datetime.now(timezone.utc).isoformat()
     trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
     market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
@@ -171,6 +270,8 @@ def main():
         "screener": screener,
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
+        "candles": candles_by_isin,
+        "technicalStats": technical_stats,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -182,6 +283,8 @@ def main():
         "screenerCount": output["screenerCount"],
         "preliminaryCandidateCount": len(prelim),
         "detailStatsCount": len(detail_stats),
+        "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
+        "technicalUnavailable": {k:v.get("reason") for k,v in technical_stats.items() if not v.get("available")},
         "screenerFirst": screener[0] if screener else {},
         "screenerFieldCounts": {field: sum(1 for row in screener if row.get(field) is not None) for field in sorted(screen_fields)},
         "marketDistribution": counts,
