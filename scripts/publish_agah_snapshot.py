@@ -160,6 +160,96 @@ def get_tindex_candles(session, symbol, market_date, limit=260):
     return candles[-limit:]
 
 
+
+def get_tindex_intraday_candles(session, symbol, interval):
+    """Fetch genuine intraday OHLC bars; reject daily fallback or malformed timestamps."""
+    from urllib.parse import quote
+
+    slug = TINDEX_SLUG_OVERRIDES.get(str(symbol), str(symbol).replace(" ", "-"))
+    encoded = quote(slug, safe="")
+    url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1d&interval={interval}"
+    headers = {
+        "Accept": "application/json",
+        "Origin": "https://tindex.app",
+        "Referer": f"https://tindex.app/en/stocks/{encoded}/chart/",
+    }
+    response = session.get(url, headers=headers, timeout=5)
+    response.raise_for_status()
+    payload = response.json()
+    if not payload.get("success"):
+        raise RuntimeError(payload.get("message") or "Intraday candles unavailable")
+    data = payload.get("data") or {}
+    actual_interval = str(data.get("interval") or data.get("timeframe") or "").lower()
+    if actual_interval != interval.lower():
+        raise RuntimeError(f"Provider did not confirm {interval}; returned interval={actual_interval or 'unknown'}")
+    ts = data.get("t") or []
+    arrays = [data.get(k) or [] for k in ("o", "h", "l", "c")]
+    n = min([len(ts)] + [len(a) for a in arrays]) if ts else 0
+    if n < 5:
+        raise RuntimeError(f"Only {n} intraday bars")
+    stamps = [int(ts[0])]
+    for delta in ts[1:n]:
+        stamps.append(stamps[-1] + int(delta))
+    sample = abs(stamps[0])
+    if sample >= 10**12:
+        scale = 1000.0
+    elif sample >= 10**9:
+        scale = 1.0
+    elif sample >= 10**7:
+        scale = 60.0
+    else:
+        raise RuntimeError("Provider returned daily-style timestamps, not intraday timestamps")
+    from datetime import timezone, timedelta
+    iran_tz = timezone(timedelta(hours=3, minutes=30))
+    partial = data.get("partial") or []
+    partial_flags = (partial if len(partial) == n and all(isinstance(v, bool) for v in partial)
+                     else [False] * n)
+    candles = []
+    for i in range(n):
+        op, hi, lo, close = (float(a[i]) for a in arrays)
+        if min(op, hi, lo, close) <= 0 or lo > min(op, close) or hi < max(op, close) or lo > hi:
+            continue
+        dt = datetime.fromtimestamp(stamps[i] / scale, tz=timezone.utc).astimezone(iran_tz)
+        candles.append({
+            "time": dt.isoformat(), "open": op, "high": hi, "low": lo, "close": close,
+            "volume": None, "partial": bool(partial_flags[i]),
+        })
+    if len(candles) < 5:
+        raise RuntimeError("Fewer than five valid intraday OHLC bars")
+    return candles
+
+
+def analyze_intraday(candles, interval):
+    bars = [c for c in candles if not c.get("partial") and
+            all(isinstance(c.get(k), (int, float)) and c[k] > 0 for k in ("open", "high", "low", "close"))]
+    minimum = 5 if interval == "45m" else 9 if interval == "15m" else 5
+    if len(bars) < minimum:
+        return {"available": False, "pass": False,
+                "reason": f"برای {interval} حداقل {minimum} کندل کامل لازم است",
+                "candleCount": len(bars)}
+    closes = [float(c["close"]) for c in bars]
+    last, prev = bars[-1], bars[-2]
+    period = 5 if interval == "45m" else 9 if interval == "15m" else 5
+    average = sum(closes[-period:]) / period
+    bullish = float(last["close"]) > float(last["open"])
+    if interval == "45m":
+        passed = closes[-1] > average and closes[-1] >= closes[-2]
+        reason = "جهت ۴۵ دقیقه‌ای صعودی است" if passed else "قیمت بالای میانگین کوتاه‌مدت و تثبیت صعودی ندارد"
+    elif interval == "15m":
+        passed = closes[-1] > average and bullish and closes[-1] >= closes[-2]
+        reason = "تأیید ۱۵ دقیقه‌ای برقرار است" if passed else "تثبیت و کندل صعودی ۱۵ دقیقه‌ای تأیید نشد"
+    else:
+        breakout = float(last["close"]) > float(prev["high"])
+        passed = bullish and (breakout or (closes[-1] > average and closes[-1] > closes[-2]))
+        reason = "تریگر ۵ دقیقه‌ای فعال است" if passed else "تریگر ورود ۵ دقیقه‌ای فعال نشده"
+    return {
+        "available": True, "pass": bool(passed), "reason": reason,
+        "candleCount": len(bars), "lastTime": last.get("time"),
+        "lastClose": closes[-1], "smaShort": average,
+        "bullishCandle": bullish,
+    }
+
+
 def ema(values, period):
     if len(values) < period:
         return None
@@ -632,8 +722,46 @@ def main():
         tech["tradable"] = bool((row.get("status") or {}).get("isOkToTrade"))
         tech["technicalScreenPass"] = bool(tech["baseTechnicalPass"] and tech["candleFresh"] and tech["tradable"])
         tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
+
         technical_stats[isin] = tech
         support_resistance_by_isin[isin] = support_resistance(candles)
+
+    # Intraday confirmation is fetched only after a valid daily technical setup.
+    # Limit requests to the strongest daily-qualified symbols to protect the public source.
+    daily_qualified = []
+    for row in market:
+        isin = row.get("instrumentIsin")
+        tech = technical_stats.get(isin) or {}
+        if (tech.get("available") and tech.get("baseTechnicalPass") and tech.get("entryTrigger")
+                and tech.get("candleFresh") and tech.get("tradable")):
+            daily_qualified.append((float(tech.get("score") or 0), row))
+    daily_qualified.sort(key=lambda item: item[0], reverse=True)
+    intraday_candles = {}
+    intraday_attempted = 0
+    intraday_supported = 0
+    intraday_targets = daily_qualified[:10]
+    if not intraday_targets:
+        probe = next((row for row in market if row.get("symbol") == "فزر"), None)
+        if probe:
+            intraday_targets = [(0, probe)]
+    for _, row in intraday_targets:
+        isin = row.get("instrumentIsin")
+        symbol = row.get("symbol") or isin
+        frames = {}
+        for interval in ("45m", "15m", "5m"):
+            intraday_attempted += 1
+            try:
+                bars = get_tindex_intraday_candles(session, symbol, interval)
+                frames[interval] = analyze_intraday(bars, interval)
+                frames[interval]["candles"] = bars
+                intraday_supported += 1
+            except Exception as exc:
+                frames[interval] = {"available": False, "pass": False,
+                                    "reason": str(exc)[:180], "candleCount": 0}
+        intraday_candles[isin] = {
+            "symbol": symbol, "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("baseTechnicalPass")),
+            "timeframes": frames,
+        }
 
     fetched_at = datetime.now(timezone.utc).isoformat()
     history_path = Path("data/daily-history.json")
@@ -709,6 +837,15 @@ def main():
         },
         "technicalStats": technical_stats,
         "supportResistance": support_resistance_by_isin,
+        "intradayCandles": intraday_candles,
+        "intradayCoverage": {
+            "dailyQualifiedSymbols": len(daily_qualified),
+            "symbolsRequested": len(intraday_targets),
+            "intervalRequests": intraday_attempted,
+            "intervalsAvailable": intraday_supported,
+            "intervals": ["45m", "15m", "5m"],
+            "source": "Tindex stock chart OHLC; exact interval must be provider-confirmed",
+        },
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
