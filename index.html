@@ -401,13 +401,9 @@ function isIntradayIncompleteOrError(x){
  return !tf45||!tf15||tf45.error||tf15.error||tf45.available!==true||tf15.available!==true||typeof tf45.pass!=='boolean'||typeof tf15.pass!=='boolean';
 }
 function getIntradayScanCandidates(){
- const q=$('query').value.trim().toLowerCase(),industry=$('industryFilter').value,selected=$('symbolFilter').value;
- return instruments.filter(x=>
-  (!industry||x.industryKey===industry)&&
-  (!selected||x.id===selected)&&
-  (!q||x.name.toLowerCase().includes(q)||String(x.company||'').toLowerCase().includes(q)||String(x.id||'').toLowerCase().includes(q))&&
-  isTechnicalDiscovery(x)
- ).sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);
+ // Full-market scan: UI search/industry/symbol selectors must never narrow the scan universe.
+ return instruments.filter(x=>isTechnicalDiscovery(x))
+  .sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);
 }
 async function ensureIntradayForScan(x){
  if(!x.candles||x.candles.length<20){
@@ -420,8 +416,9 @@ async function ensureIntradayForScan(x){
  if(!x.candles?.length)throw new Error('تاریخچه روزانه موجود نیست');
  const dailyDate=String(x.candles.at(-1)?.time||'').slice(0,10);
  if(!dailyDate)throw new Error('تاریخ آخرین کندل روزانه نامعتبر است');
- const cacheKey=x.id+'_'+dailyDate+'_h1';
- await loadIntradayForSelected(x,-1,true,true,1);
+ const historySessions=20;
+ const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
+ await loadIntradayForSelected(x,-1,true,true,historySessions);
  let wait=0;
  while(intradayLoading[cacheKey]&&wait<240){await new Promise(resolve=>setTimeout(resolve,250));wait++;}
  if(intradayLoading[cacheKey])throw new Error('مهلت انتظار دریافت کندل درون‌روزی تمام شد');
@@ -445,7 +442,7 @@ async function scanIntradayUniverse(){
   status.textContent='هیچ نمادی تأیید نشد؛ در محدوده انتخاب‌شده فرصت تکنیکالی برای بررسی وجود نداشت. '+intradayReportSummary(intradayState.lastReport,0);
   intradayState.running=false;intradayState.lockFilter=false;intradayScanRunning=false;setIntradaySelectionLock(false);button.disabled=false;render();return;
  }
- status.textContent='شروع غربال '+candidates.length+' فرصت تکنیکال در محدوده انتخاب فعلی؛ بررسی گروهی با حفظ صنعت، نماد و جست‌وجو…';
+ status.textContent='شروع غربال سراسری '+candidates.length+' فرصت تکنیکال از کل بازار؛ فیلترهای جست‌وجو، صنعت و نماد در این مرحله نادیده گرفته می‌شوند…';
  render();
  const batchSize=3,delayMs=350;
  try{
