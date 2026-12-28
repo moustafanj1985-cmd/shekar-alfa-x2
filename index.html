@@ -105,6 +105,7 @@ button{white-space:normal}
 const API='./data/market.json';
 const $=id=>document.getElementById(id);let instruments=[];let candleCache={};let candleCacheLoaded={};let intradayCache={};let intradayLoading={};let chartRequestId=0;let intradayScanRunning=false;let chartTimeframe='1d';let chartHistoryOffset=0;const CHART_WINDOW_SIZE=80;
 const intradayState={running:false,lockFilter:false,checkedIds:new Set(),passed45Ids:new Set(),passed15Ids:new Set(),passedBothIds:new Set(),incompleteOrErrorIds:new Set(),lastReport:null};
+// Scan results are isolated from the full market list; only dual-timeframe passes enter the intraday filter.
 const aliases={
  name:['symbol','lVal18AFC','instrumentName','name','lVal30','lVal18','insName','cValMne'],
  price:['lastPrice','pDrCotVal','last','price','pDrCot'],
