@@ -484,8 +484,12 @@ function analyzeCandlePriceAction(bars,x){
  const longLower=lower/range>=.55&&lower>=Math.max(body*1.5,range*.25),longUpper=upper/range>=.55&&upper>=Math.max(body*1.5,range*.25);
  const vols=clean.slice(-21,-1).map(b=>Number(b.volume)).filter(v=>Number.isFinite(v)&&v>0),avgVol=vols.length?vols.reduce((a,b)=>a+b,0)/vols.length:null,lastVol=Number(last.volume),relativeVolume=avgVol&&lastVol>0?lastVol/avgVol:null;
  const flow=Number(x.netFlow),power=Number(x.buyerPower);
- const confirm=relativeVolume!==null&&relativeVolume>=1.5&&(Number.isFinite(flow)&&flow>0||Number.isFinite(power)&&power>=1.5);
- return {available:true,structure,longLower,longUpper,breakout,breakdown,failedBreakout,failedBreakdown,relativeVolume,confirm,wickLabel:longLower&&c>=o?'سایه پایینی بلند؛ واکنش خریدار محتمل':longUpper&&c<=o?'سایه بالایی بلند؛ فشار فروش محتمل':longLower?'سایه پایینی بلند؛ نیازمند تأیید کندل بعدی':longUpper?'سایه بالایی بلند؛ نیازمند تأیید کندل بعدی':'الگوی سایه غیرعادی دیده نشد',priorHigh,priorLow};
+ const flowKnown=Number.isFinite(flow),powerKnown=Number.isFinite(power);
+ const volumePass=relativeVolume!==null&&relativeVolume>=1.5;
+ const flowPass=flowKnown&&flow>0,powerPass=powerKnown&&power>=1.5;
+ const moneyPass=flowPass||powerPass;
+ const confirm=volumePass&&moneyPass;
+ return {available:true,structure,longLower,longUpper,breakout,breakdown,failedBreakout,failedBreakdown,relativeVolume,volumePass,flowKnown,flowPass,powerKnown,powerPass,moneyPass,confirm,flow,power,wickLabel:longLower&&c>=o?'سایه پایینی بلند؛ واکنش خریدار محتمل':longUpper&&c<=o?'سایه بالایی بلند؛ فشار فروش محتمل':longLower?'سایه پایینی بلند؛ نیازمند تأیید کندل بعدی':longUpper?'سایه بالایی بلند؛ نیازمند تأیید کندل بعدی':'الگوی سایه غیرعادی دیده نشد',priorHigh,priorLow};
 }
 function renderPriceAction(bars,x,label){
  const a=analyzeCandlePriceAction(bars,x);
@@ -494,8 +498,11 @@ function renderPriceAction(bars,x,label){
  const breakout=a.breakout?'شکست سقف ۲۰ دوره‌ای با بسته‌شدن بالای سطح':a.failedBreakout?'شکست ناموفق سقف؛ قیمت زیر سطح برگشته':a.breakdown?'شکست کف ۲۰ دوره‌ای با بسته‌شدن زیر سطح':a.failedBreakdown?'شکست ناموفق کف؛ قیمت دوباره بالای سطح آمده':'شکست معتبر ۲۰ دوره‌ای ثبت نشده';
  const brState=a.breakout||a.failedBreakdown?'up':a.breakdown||a.failedBreakout?'down':'neutral';
  const vol=a.relativeVolume===null?'حجم کافی برای مقایسه موجود نیست':('حجم آخرین کندل '+a.relativeVolume.toFixed(2)+' برابر میانگین ۲۰ کندل قبلی');
- const confirm=a.confirm?'حجم و حداقل یکی از جریان پول/قدرت خریدار تأییدکننده است':'تأیید هم‌زمان حجم و جریان پول/قدرت خریدار کامل نیست';
- return '<div class="notice" style="margin-top:10px"><b>تحلیل رفتار قیمت و ساختار کندل — '+esc(label)+'</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin-top:8px">'+item('ساختار سقف و کف',a.structure,a.structure.includes('صعودی')?'up':a.structure.includes('نزولی')?'down':'neutral')+item('سایه و واکنش کندل آخر',a.wickLabel,a.longLower?'up':a.longUpper?'down':'neutral')+item('شکست حمایت/مقاومت',breakout,brState)+item('حجم معاملات',vol,a.relativeVolume>=1.5?'up':'neutral')+item('تأیید جریان پول و قدرت خریدار',confirm,a.confirm?'up':'neutral')+'</div><p class="muted">سقف مرجع: '+fmt(a.priorHigh)+' ریال | کف مرجع: '+fmt(a.priorLow)+' ریال. الگوهای کندلی به‌تنهایی سیگنال قطعی نیستند؛ شکست فقط با بسته‌شدن کندل سنجیده شده و تأیید حجم/پول جداگانه گزارش می‌شود. این بخش مکمل است و فیلتر اصلی X2 را تغییر نمی‌دهد.</p></div>';
+ const volumeState=a.volumePass?'up':'neutral';
+ const flowText=!a.flowKnown?'داده جریان پول موجود نیست':a.flowPass?'ورود خالص پول حقیقی ثبت شده':'ورود خالص پول حقیقی تأیید نشده';
+ const powerText=!a.powerKnown?'داده قدرت خریدار موجود نیست':a.powerPass?'قدرت خریدار به حداقل ۱.۵ رسیده':'قدرت خریدار کمتر از ۱.۵ است';
+ const confirm=a.confirm?'تأیید ترکیبی کامل است: حجم حداقل ۱.۵ برابر و جریان پول یا قدرت خریدار مثبت است':'تأیید ترکیبی کامل نیست؛ جزئیات هر شرط جداگانه نمایش داده شده است';
+ return '<div class="notice" style="margin-top:10px"><b>تحلیل رفتار قیمت و ساختار کندل — '+esc(label)+'</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin-top:8px">'+item('ساختار سقف و کف',a.structure,a.structure.includes('صعودی')?'up':a.structure.includes('نزولی')?'down':'neutral')+item('سایه و واکنش کندل آخر',a.wickLabel,a.longLower?'up':a.longUpper?'down':'neutral')+item('شکست حمایت/مقاومت',breakout,brState)+item('حجم معاملات',vol,volumeState)+item('جریان پول حقیقی',flowText,a.flowPass?'up':a.flowKnown?'down':'neutral')+item('قدرت خریدار',powerText,a.powerPass?'up':a.powerKnown?'down':'neutral')+item('تأیید نهایی حجم + پول/قدرت',confirm,a.confirm?'up':'neutral')+'</div><p class="muted">سقف مرجع: '+fmt(a.priorHigh)+' ریال | کف مرجع: '+fmt(a.priorLow)+' ریال. شرط حجم: حداقل ۱.۵ برابر میانگین ۲۰ کندل قبلی؛ شرط پول: ورود خالص پول حقیقی یا قدرت خریدار حداقل ۱.۵. اگر داده‌ای موجود نباشد، به‌صورت «داده موجود نیست» نشان داده می‌شود. این بخش مکمل است و فیلتر اصلی X2 را تغییر نمی‌دهد.</p></div>';
 }
 function getChartWindow(items){
  const all=items||[],end=Math.max(0,all.length-chartHistoryOffset),start=Math.max(0,end-CHART_WINDOW_SIZE);
