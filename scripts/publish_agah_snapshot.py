@@ -42,14 +42,45 @@ def write_progress(stage, percent, completed=None, total=None, message=None):
         pass
 
 def get_json(session, name, url, params=None):
-    response = session.get(url, headers=HEADERS, params=params, timeout=30)
-    response.raise_for_status()
-    payload = response.json()
+    try:
+        response = session.get(url, headers=HEADERS, params=params, timeout=30)
+    except Exception as exc:
+        print(f"API_REQUEST_ERROR name={name} url={url} error={type(exc).__name__}: {str(exc)[:300]}", flush=True)
+        raise RuntimeError(f"{name}: request failed ({type(exc).__name__})") from exc
+
+    body_preview = (getattr(response, "text", "") or "")[:600].replace("\\n", " ")
+    try:
+        response.raise_for_status()
+    except Exception as exc:
+        print(f"API_HTTP_ERROR name={name} status={getattr(response, 'status_code', 'unknown')} body={body_preview!r}", flush=True)
+        raise RuntimeError(f"{name}: HTTP error {getattr(response, 'status_code', 'unknown')}") from exc
+
+    try:
+        payload = response.json()
+    except Exception as exc:
+        print(f"API_JSON_ERROR name={name} status={getattr(response, 'status_code', 'unknown')} body={body_preview!r}", flush=True)
+        raise RuntimeError(f"{name}: invalid JSON ({type(exc).__name__})") from exc
+
     if not isinstance(payload, dict) or payload.get("isSuccess") is not True:
+        print(f"API_SCHEMA_ERROR name={name} payload_type={type(payload).__name__} sample={str(payload)[:600]!r}", flush=True)
         raise RuntimeError(f"{name}: API did not return isSuccess=true")
     data = payload.get("data")
     if data is None:
+        print(f"API_DATA_MISSING name={name} payload_keys={list(payload.keys())[:30]}", flush=True)
         raise RuntimeError(f"{name}: missing data field")
+    return data
+
+
+def normalize_market_rows(data):
+    """Accept the documented list response and common wrapped-list variants."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("items", "rows", "result", "data", "market"):
+            value = data.get(key)
+            if isinstance(value, list):
+                print(f"MARKET_RESPONSE_NORMALIZED wrapper={key} rows={len(value)}", flush=True)
+                return value
     return data
 
 
@@ -844,14 +875,26 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
 def main():
     write_progress("connecting", 3, message="اتصال به منابع عمومی بازار")
     session = requests.Session(impersonate="chrome")
-    market = get_json(session, "market", URLS["market"])
+    market_raw = get_json(session, "market", URLS["market"])
+    market = normalize_market_rows(market_raw)
     summary = get_json(session, "summary", URLS["summary"])
     catalog = get_json(session, "catalog", URLS["catalog"])
     screener_meta = get_json(session, "screener_meta", URLS["screener_meta"])
     screener_rows = get_json(session, "screener_data", URLS["screener_data"])
 
     if not isinstance(market, list) or len(market) < 500:
-        raise RuntimeError(f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market)}")
+        sample = market[:2] if isinstance(market, list) else str(market)[:800]
+        print(
+            "MARKET_VALIDATION_FAILED "
+            f"type={type(market).__name__} "
+            f"rows={len(market) if isinstance(market, list) else 'n/a'} "
+            f"raw_type={type(market_raw).__name__} "
+            f"sample={str(sample)[:1000]!r}",
+            flush=True,
+        )
+        raise RuntimeError(
+            f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market).__name__}"
+        )
     if not isinstance(summary, dict) or not isinstance(catalog, list):
         raise RuntimeError("Unexpected summary or catalog schema")
     if not isinstance(screener_meta, dict) or not isinstance(screener_meta.get("columns"), list) or not isinstance(screener_rows, list):
@@ -915,8 +958,25 @@ def main():
     ][:40]
     watchlist_isins = {row.get("InstrumentIsin") for row in watchlist_rows}
     candle_targets = watchlist_rows + [row for row in prelim if row.get("InstrumentIsin") not in watchlist_isins]
-    trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
-    market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
+    # Use the most common valid trading date, not the maximum isolated row date.
+    # This prevents one malformed/future timestamp from making every candle stale.
+    tehran_today = datetime.now(ZoneInfo("Asia/Tehran")).date()
+    trade_date_counts = {}
+    for item in screener:
+        raw_date = str(item.get("LastTradeDateTime") or "")[:10]
+        try:
+            parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            continue
+        if parsed_date <= tehran_today:
+            day = parsed_date.isoformat()
+            trade_date_counts[day] = trade_date_counts.get(day, 0) + 1
+    if trade_date_counts:
+        highest_count = max(trade_date_counts.values())
+        market_date = max(day for day, count in trade_date_counts.items() if count == highest_count)
+    else:
+        market_date = tehran_today.isoformat()
+    print(f"MARKET_DATE_SELECTED date={market_date} date_counts={sorted(trade_date_counts.items(), key=lambda x: x[1], reverse=True)[:5]}", flush=True)
     live_candles_by_isin = {}
     write_progress("daily_history", 25, 0, len(candle_targets), "دریافت تاریخچه روزانه ۶۵ جلسه معاملاتی")
     for candle_index, row in enumerate(candle_targets):
@@ -1051,6 +1111,8 @@ def main():
         buyer_power_value = numeric_field(row, "customerPowerByFormula", "CustomerPowerByFormula")
         if buyer_power_value is None:
             buyer_power_value = numeric_field(screen_row, "CustomerPowerByFormula", "customerPowerByFormula")
+        flow_pass = bool(flow_value is not None and flow_value > 0
+                         and buyer_power_value is not None and buyer_power_value >= 1.5)
         if (tech.get("pullbackSetupPass") and isin not in detail_stats
                 and flow_pass and pullback_overview_fetches < 30):
             try:
@@ -1076,8 +1138,6 @@ def main():
         trade_count = numeric_field(row, "tradeCount", "TradeCount", "zTotTran", "ZTotTran")
         if trade_count is None:
             trade_count = numeric_field(screen_row, "TradeCount", "tradeCount")
-        flow_pass = bool(flow_value is not None and flow_value > 0
-                         and buyer_power_value is not None and buyer_power_value >= 1.5)
         liquidity_pass = bool(
             avg_value is not None and avg_value >= 50_000_000_000
             and traded_value is not None and traded_value >= 0.20 * avg_value
