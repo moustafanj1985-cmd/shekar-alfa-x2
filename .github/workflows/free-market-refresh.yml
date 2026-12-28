@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - ".github/workflows/free-market-refresh.yml"
+      - "scripts/publish_agah_snapshot.py"
+      - "index.html"
   workflow_dispatch:
   schedule:
     # Tehran market days: Saturday through Wednesday.
