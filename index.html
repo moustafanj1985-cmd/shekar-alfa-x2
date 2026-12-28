@@ -265,8 +265,19 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
   const tehranParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(tehranNow);
   const tehranMinute=Number(tehranParts.find(p=>p.type==='hour')?.value||0)*60+Number(tehranParts.find(p=>p.type==='minute')?.value||0);
   const sessionClosed=dailyDate<tehranDate||(dailyDate===tehranDate&&tehranMinute>=12*60+30);
+  const routeDiagnostics=[];
   const tryList=async(url,key)=>{
-   try{const response=await tsetmcJson(url);const rows=Array.isArray(response[key])?response[key]:[];if(rows.length>ticks.length){ticks=rows;source=url.includes('/true')?'تاریخچه تجمیعی معاملات TSETMC':'تاریخچه خام معاملات TSETMC';}return rows.length}catch(e){return 0}
+   try{
+    const response=await tsetmcJson(url);
+    const rows=Array.isArray(response[key])?response[key]:[];
+    routeDiagnostics.push(new URL(url).pathname+': '+(rows.length?'دریافت '+rows.length+' ردیف':'پاسخ موفق، بدون ردیف'));
+    if(rows.length>ticks.length){ticks=rows;source=url.includes('/true')?'تاریخچه تجمیعی معاملات TSETMC':'تاریخچه خام معاملات TSETMC';}
+    return rows.length;
+   }catch(e){
+    const detail=e instanceof TypeError?'خطای شبکه/CORS مرورگر':String(e?.message||e);
+    routeDiagnostics.push(new URL(url).pathname+': '+detail);
+    return 0;
+   }
   };
   if(dailyDate===tehranDate){
    await tryList('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode,'trade');
@@ -274,7 +285,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
   }
   await tryList('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false','tradeHistory');
   if(!ticks.length)await tryList('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/true','tradeHistory');
-  if(!ticks.length)throw new Error('تاریخچه معاملات '+dailyDate+' از هیچ‌یک از مسیرهای TSETMC دریافت نشد؛ این مشکل به بسته‌بودن بازار محدود نیست و ممکن است API یا دسترسی مرورگر پاسخ نداده باشد.');
+  if(!ticks.length)throw new Error('هیچ ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.join(' | '));
   const raw={};
   raw['45m']=aggregateTsetmcTicks(ticks,dailyDate,45,sessionClosed);
   raw['15m']=aggregateTsetmcTicks(ticks,dailyDate,15,sessionClosed);
