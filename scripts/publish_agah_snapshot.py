@@ -50,7 +50,17 @@ def main():
         raise RuntimeError("Unexpected stock screener schema")
 
     column_names = {str(c["id"]): c["name"] for c in screener_meta["columns"] if "id" in c and "name" in c}
-    screener = [{column_names.get(str(k), str(k)): v for k, v in row.items()} for row in screener_rows if isinstance(row, dict)]
+    screen_fields = {
+        "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "PToE", "Eps", "Roe",
+        "IndividualBuyMinusSellPerCapital", "IndividualBuyPerCapita", "IndividualSellPerCapita",
+        "CustomerPowerByFormula", "SuspiciousValue", "LastPrice", "TradeQuantity", "TradeCapital",
+        "ReturnOf30DaysAgo", "ReturnOf365DaysAgo",
+    }
+    screener = [
+        {column_names.get(str(k), str(k)): v for k, v in row.items()
+         if column_names.get(str(k), str(k)) in screen_fields}
+        for row in screener_rows if isinstance(row, dict)
+    ]
 
     counts = {}
     for row in market:
@@ -67,7 +77,6 @@ def main():
         "marketDistribution": counts,
         "market": market,
         "summary": summary,
-        "catalog": catalog,
         "screenerColumns": screener_meta["columns"],
         "screener": screener,
     }
