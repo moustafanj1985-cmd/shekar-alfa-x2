@@ -17,8 +17,8 @@ jobs:
           python-version: "3.12"
       - name: Compile Python files
         run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py
-      - name: Validate JSON configuration
-        run: python -c "import json; json.load(open('watchlist.json', encoding='utf-8'))"
+      - name: Validate optional local watchlist if present
+        run: python -c "import json,pathlib; p=pathlib.Path('watchlist.json'); json.load(p.open(encoding='utf-8')) if p.exists() else {'symbols': []}"
       - name: Install Node
         uses: actions/setup-node@v4
         with:
