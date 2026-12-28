@@ -255,7 +255,7 @@ def is_public_static_path(path: str) -> bool:
     """Only serve app assets and public market data, never local runtime files."""
     return path in {
         "/", "/index.html", "/data/market.json", "/data/candles-status.json"
-    } or bool(re.fullmatch(r"/data/candles/[A-Za-z0-9_-]+\\.json", path))
+    } or bool(re.fullmatch(r"/data/candles/[A-Za-z0-9_-]+\.json", path))
 
 
 class Handler(SimpleHTTPRequestHandler):
