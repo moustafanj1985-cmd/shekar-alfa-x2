@@ -9,10 +9,12 @@ on:
       - "index.html"
   workflow_dispatch:
   schedule:
-    # Tehran market days: Saturday through Wednesday.
-    # Run every 15 minutes during the approximate 09:00-12:30 Tehran session.
+    # Tehran market days: Saturday through Wednesday (UTC+3:30).
+    # Every 15 minutes from 09:00 to 12:30 Tehran time.
     # GitHub scheduled workflows are best-effort and may start late.
-    - cron: "*/15 5-9 * * 6,0-3"
+    - cron: "30,45 5 * * 6,0-3"
+    - cron: "*/15 6-8 * * 6,0-3"
+    - cron: "0,15,30 9 * * 6,0-3"
 
 permissions:
   contents: write
