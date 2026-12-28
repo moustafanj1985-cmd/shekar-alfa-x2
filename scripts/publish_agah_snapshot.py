@@ -12,6 +12,8 @@ URLS = {
     "market": BASE + "/market/instrumentInfo",
     "summary": BASE + "/landing/baseInfo",
     "catalog": BASE + "/stock/all",
+    "screener_meta": BASE + "/stockScreener/baseInfo",
+    "screener_data": BASE + "/stockScreener/data",
 }
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
@@ -37,11 +39,18 @@ def main():
     market = get_json(session, "market", URLS["market"])
     summary = get_json(session, "summary", URLS["summary"])
     catalog = get_json(session, "catalog", URLS["catalog"])
+    screener_meta = get_json(session, "screener_meta", URLS["screener_meta"])
+    screener_rows = get_json(session, "screener_data", URLS["screener_data"])
 
     if not isinstance(market, list) or len(market) < 500:
         raise RuntimeError(f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market)}")
     if not isinstance(summary, dict) or not isinstance(catalog, list):
         raise RuntimeError("Unexpected summary or catalog schema")
+    if not isinstance(screener_meta, dict) or not isinstance(screener_meta.get("columns"), list) or not isinstance(screener_rows, list):
+        raise RuntimeError("Unexpected stock screener schema")
+
+    column_names = {str(c["id"]): c["name"] for c in screener_meta["columns"] if "id" in c and "name" in c}
+    screener = [{column_names.get(str(k), str(k)): v for k, v in row.items()} for row in screener_rows if isinstance(row, dict)]
 
     counts = {}
     for row in market:
@@ -54,10 +63,13 @@ def main():
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
         "marketCount": len(market),
         "catalogCount": len(catalog),
+        "screenerCount": len(screener),
         "marketDistribution": counts,
         "market": market,
         "summary": summary,
         "catalog": catalog,
+        "screenerColumns": screener_meta["columns"],
+        "screener": screener,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -66,6 +78,7 @@ def main():
         "fetchedAtUtc": output["fetchedAtUtc"],
         "marketCount": output["marketCount"],
         "catalogCount": output["catalogCount"],
+        "screenerCount": output["screenerCount"],
         "marketDistribution": counts,
         "bytes": OUT.stat().st_size,
     }, ensure_ascii=False))
