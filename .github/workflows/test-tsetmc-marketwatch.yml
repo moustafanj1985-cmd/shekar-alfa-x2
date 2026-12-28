@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check requests openpyxl
+        run: python -m pip install --disable-pip-version-check requests openpyxl curl_cffi
 
       - name: Fetch and inspect TSETMC market watch
         run: python scripts/test_marketwatch_excel.py
