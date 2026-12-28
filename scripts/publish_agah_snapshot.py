@@ -257,6 +257,23 @@ def technical_analysis(candles, relative_volume=None):
         if a is not None and b is not None:
             macd_series.append(a-b)
     signal = ema(macd_series, 9) if len(macd_series) >= 9 else None
+    previous_signal = ema(macd_series[:-1], 9) if len(macd_series) >= 10 else None
+    macd_histogram = macd_line - signal if macd_line is not None and signal is not None else None
+    previous_histogram = (macd_series[-2] - previous_signal
+                          if len(macd_series) >= 10 and previous_signal is not None else None)
+    macd_improving = bool(macd_histogram is not None and previous_histogram is not None
+                          and macd_histogram > previous_histogram)
+    macd_bullish = bool(macd_histogram is not None and macd_histogram >= 0)
+    if macd_histogram is None:
+        macd_state = "unavailable"
+    elif macd_histogram >= 0 and macd_improving:
+        macd_state = "positive_rising"
+    elif macd_histogram >= 0:
+        macd_state = "positive"
+    elif macd_improving:
+        macd_state = "negative_improving"
+    else:
+        macd_state = "negative_falling"
 
     # Wilder ADX(14): trend strength, independent of direction.
     trs, plus_dms, minus_dms = [], [], []
@@ -315,16 +332,18 @@ def technical_analysis(candles, relative_volume=None):
 
     trend_points = (12 if last > sma20 else 0) + (8 if sma20 > sma50 else 0) + (5 if sma20 > sma20_prev else 0)
     structure_points = (10 if last > sma50 else 0) + (10 if last > high20 else 0)
-    momentum_points = (10 if macd_line is not None and signal is not None and macd_line > signal else 0) + (10 if 50 <= rsi <= 70 else 0)
+    macd_points = 10 if macd_state in ("positive", "positive_rising") else (6 if macd_state == "negative_improving" else 0)
+    momentum_points = macd_points + (10 if 50 <= rsi <= 70 else 0)
     volume_points = 15 if relvol is not None and relvol >= 1.5 else (8 if relvol is not None and relvol >= 1.2 else 0)
     candle_points = 10 if bullish_candle else 0
     adx_points = 10 if adx is not None and adx >= 20 else 0
     score = trend_points + structure_points + momentum_points + volume_points + candle_points + adx_points
     trend_ok = last > sma20 and sma20 > sma50
-    macd_bullish = macd_line is not None and signal is not None and macd_line > signal
     momentum_ok = 45 <= rsi <= 70
     trend_strength_ok = adx is not None and adx >= 18
-    technical_pass = trend_ok and score >= 70 and macd_bullish and momentum_ok and trend_strength_ok
+    # A negative but improving MACD is an early-reversal condition, not an automatic rejection.
+    macd_acceptable = macd_state in ("positive", "positive_rising", "negative_improving")
+    technical_pass = trend_ok and score >= 70 and macd_acceptable and momentum_ok and trend_strength_ok
     final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger and weekly_trend_pass
     return {
         "available": True, "candleCount": len(bars), "lastClose": last,
@@ -342,7 +361,8 @@ def technical_analysis(candles, relative_volume=None):
         "candlePoints": candle_points, "adxPoints": adx_points,
         "aboveSma20": last > sma20, "aboveSma50": last > sma50,
         "bullishMa": sma20 > sma50,
-        "macdBullish": macd_line is not None and signal is not None and macd_line > signal,
+        "macdBullish": macd_bullish, "macdHistogram": macd_histogram,
+        "macdImproving": macd_improving, "macdState": macd_state,
         "technicalPass": technical_pass, "finalPass": final_pass,
     }
 
