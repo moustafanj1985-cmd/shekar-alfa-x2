@@ -61,46 +61,9 @@ jobs:
           restore-keys: |
             tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-
 
-      - name: Probe Agah API with exact curl_cffi request path (manual runs only)
+      - name: Probe all Agah endpoints in one curl_cffi session (manual and push runs)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-        run: |
-          python - <<'PY'
-          from curl_cffi import requests
-
-          url = "https://research.agah.com/backend/market/instrumentInfo"
-          headers = {
-              "Accept": "application/json, text/plain, */*",
-              "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
-              "Referer": "https://research.agah.com/",
-              "Origin": "https://research.agah.com",
-          }
-          session = requests.Session(impersonate="chrome")
-          try:
-              resp = session.get(url, headers=headers, timeout=30)
-              print("AGAH_HTTP_STATUS:", resp.status_code, flush=True)
-              print("AGAH_CONTENT_TYPE:", resp.headers.get("content-type"), flush=True)
-              print("AGAH_RESPONSE_BYTES:", len(resp.content), flush=True)
-              body = resp.text or ""
-              print("AGAH_RESPONSE_HEAD:", body[:400].replace("\n", " "), flush=True)
-              try:
-                  payload = resp.json()
-                  if isinstance(payload, dict):
-                      data = payload.get("data")
-                      print("AGAH_JSON_KEYS:", list(payload.keys()), flush=True)
-                      print("AGAH_IS_SUCCESS:", payload.get("isSuccess"), flush=True)
-                      print("AGAH_DATA_TYPE:", type(data).__name__, flush=True)
-                      if isinstance(data, list):
-                          print("AGAH_DATA_LEN:", len(data), flush=True)
-                      elif isinstance(data, dict):
-                          print("AGAH_DATA_KEYS:", list(data.keys())[:30], flush=True)
-                  else:
-                      print("AGAH_JSON_TYPE:", type(payload).__name__, flush=True)
-              except Exception as exc:
-                  print("AGAH_JSON_PARSE_ERROR:", type(exc).__name__, str(exc)[:300], flush=True)
-          except Exception as exc:
-              print("AGAH_TRANSPORT_ERROR:", type(exc).__name__, str(exc)[:500], flush=True)
-              raise
-          PY
+        run: python scripts/probe_agah_endpoints.py
 
       - name: Fetch and validate public market data
         run: python scripts/publish_agah_snapshot.py
