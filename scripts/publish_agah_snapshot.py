@@ -689,7 +689,7 @@ def main():
         "industryIndexCount": sum(1 for x in sector_index_stats.values() if x.get("available")),
         "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
         "technicalUnavailableCount": sum(1 for v in technical_stats.values() if not v.get("available")),
-        "technicalUnavailableSample": {k:v.get("reason") for k,v in list(technical_stats.items()) if not v.get("available")][:30],
+        "technicalUnavailableSample": dict(list((k, v.get("reason")) for k, v in technical_stats.items() if not v.get("available"))[:30]),
         "screenerFirst": screener[0] if screener else {},
         "screenerFieldCounts": {field: sum(1 for row in screener if row.get(field) is not None) for field in sorted(screen_fields)},
         "marketDistribution": counts,
