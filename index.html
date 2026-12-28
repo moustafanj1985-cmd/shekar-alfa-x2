@@ -742,9 +742,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   paint();
  });
  function inspect(){
-  if(!Array.isArray(window.instruments))return;
+  if(typeof instruments==='undefined'||!Array.isArray(instruments))return;
   const active=new Map();
-  for(const x of window.instruments){
+  for(const x of instruments){
    const t=x.technical||{};
    const x2=typeof window.isX2Candidate==='function'&&window.isX2Candidate(x);
    const strict=x2&&t.finalPass===true;
