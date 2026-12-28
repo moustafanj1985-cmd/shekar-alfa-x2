@@ -11,6 +11,9 @@ on:
       - ".github/workflows/publish-agah-market.yml"
   schedule:
     - cron: "*/5 * * * *"
+  workflow_run:
+    workflows: ["Publish daily Tindex OHLC cache"]
+    types: [completed]
 permissions:
   contents: write
 concurrency:
@@ -18,6 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
