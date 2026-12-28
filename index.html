@@ -410,10 +410,10 @@ function isX2SpecialWatch(x){return x.volume!==null&&x.volume>0&&x.value!==null&
 function isX2Candidate(x){return isX2PreCandidate(x)&&x.confirmDays>=2}
 function render(){const q=$('query').value.trim().toLowerCase(),f=$('filter').value;
  const industry=$('industryFilter').value,selected=$('symbolFilter').value;
- if(!industry||!selected){
-  $('rows').innerHTML='<tr><td colspan="17" style="text-align:center;padding:22px">برای نمایش جدول، ابتدا صنعت و سپس نماد را انتخاب کن.</td></tr>';
+ if(!industry){
+  $('rows').innerHTML='<tr><td colspan="17" style="text-align:center;padding:22px">ابتدا صنعت را انتخاب کن؛ نمادهای همان صنعت نمایش داده می‌شوند.</td></tr>';
   $('total').textContent=fmt(instruments.length);$('shownCount').textContent='۰';$('candidates').textContent='—';
-  $('filterInfo').textContent='نمایش نمادها پس از انتخاب صنعت و سهم فعال می‌شود؛ فهرست کامل بازار روی صفحه بارگذاری نمی‌شود.';
+  $('filterInfo').textContent='پس از انتخاب صنعت، تمام نمادهای همان صنعت نمایش داده می‌شوند. برای پرونده اختصاصی، روی نماد کلیک کن.';
   $('scanIntraday').disabled=true;return;
  }
  let searched=instruments.filter(x=>x.industryKey===industry&&(x.name.toLowerCase().includes(q)||String(x.company||'').toLowerCase().includes(q)||String(x.id||'').toLowerCase().includes(q)));
