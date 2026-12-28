@@ -1,0 +1,7 @@
+# Local secrets and runtime state
+.env
+config.local.json
+data/alert-state.json
+data/collector-status.json
+__pycache__/
+*.py[cod]
