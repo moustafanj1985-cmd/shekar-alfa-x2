@@ -47,7 +47,7 @@ button{white-space:normal}
 <h1>🎯 شکار سرخطی X2</h1>
 <div class="muted">غربالگر بازار با دریافت خودکار داده‌های عمومی آگاه؛ بدون اتصال به حساب معاملاتی</div>
 <section class="card">
-<div class="row"><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div>
+<div class="row"><button id="alarmToggle" type="button" class="secondary">🔕 هشدار مرورگر: خاموش</button><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div>
 <p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از مسیر عمومی تیندکس دریافت می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. به‌روزرسانی خودکار برنامه‌ریزی‌شده است و تیک‌به‌تیک نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
 </section>
 <section class="card" id="watchlistCard">
@@ -658,7 +658,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  const status=document.getElementById('watchlistStatus');
  if(!input||!add||!list||!status)return;
  const key='shekar-alpha-x2-watchlist-v1';
- const normalize=s=>String(s||'').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\\s+/g,'');
+ const normalize=s=>String(s||'').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,'');
  let symbols=[];
  function setSymbols(values){
   symbols=[...new Set((Array.isArray(values)?values:[]).map(normalize).filter(Boolean))].slice(0,40);
@@ -706,5 +706,71 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   setSymbols(symbols.filter(s=>s!==button.getAttribute('data-remove')));await persist();
  });
  load();
+})();
+</script>
+<script>
+(function(){
+ 'use strict';
+ const button=document.getElementById('alarmToggle');
+ if(!button)return;
+ let enabled=false,initialized=false,previous=new Set();
+ const key='shekar-alpha-x2-browser-alerts';
+ try{enabled=localStorage.getItem(key)==='1';}catch(e){}
+ function paint(){button.textContent=enabled?'🔔 هشدار مرورگر: روشن':'🔕 هشدار مرورگر: خاموش';button.classList.toggle('active',enabled);}
+ function beep(){
+  try{
+   const Audio=window.AudioContext||window.webkitAudioContext;
+   if(!Audio)return;
+   const ctx=new Audio(),osc=ctx.createOscillator(),gain=ctx.createGain();
+   osc.type='sine';osc.frequency.setValueAtTime(880,ctx.currentTime);
+   osc.frequency.setValueAtTime(1174.66,ctx.currentTime+.14);
+   gain.gain.setValueAtTime(.16,ctx.currentTime);
+   gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.48);
+   osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.48);
+   osc.onended=()=>ctx.close();
+  }catch(e){}
+ }
+ button.addEventListener('click',async()=>{
+  enabled=!enabled;
+  try{localStorage.setItem(key,enabled?'1':'0');}catch(e){}
+  if(enabled){
+   beep();
+   if('Notification'in window&&Notification.permission==='default'){
+    try{await Notification.requestPermission();}catch(e){}
+   }
+  }
+  paint();
+ });
+ function inspect(){
+  if(!Array.isArray(window.instruments))return;
+  const active=new Map();
+  for(const x of window.instruments){
+   const t=x.technical||{};
+   const x2=typeof window.isX2Candidate==='function'&&window.isX2Candidate(x);
+   const strict=x2&&t.finalPass===true;
+   const pullback=t.pullbackReadyPass===true;
+   if(x2||strict||pullback)active.set(String(x.id),{name:x.name,kind:strict?'تأیید نهایی X2':pullback?'پولبک آماده بررسی':'تأیید بنیادی X2'});
+  }
+  const current=new Set(active.keys());
+  if(!initialized){previous=current;initialized=true;return;}
+  const added=[...current].filter(id=>!previous.has(id));
+  previous=current;
+  if(!enabled||!added.length)return;
+  const names=added.slice(0,6).map(id=>active.get(id).name+' ('+active.get(id).kind+')');
+  const message='سیگنال جدید: '+names.join('، ');
+  beep();
+  if('Notification'in window&&Notification.permission==='granted'){
+   try{new Notification('شکار آلفا X2',{body:message});}catch(e){}
+  }
+  const status=document.getElementById('connection');
+  if(status)status.title=message;
+  const marketInfo=document.getElementById('marketInfo');
+  if(marketInfo)marketInfo.textContent=message;
+ }
+ const original=window.render;
+ if(typeof original==='function'){
+  window.render=function(){const result=original.apply(this,arguments);inspect();return result;};
+ }
+ paint();
 })();
 </script></body></html>
