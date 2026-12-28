@@ -9,7 +9,6 @@ on:
       - ".github/workflows/validate-frontend.yml"
       - "scripts/check_frontend_syntax.py"
       - "scripts/test_intraday_screening.js"
-      - ".github/workflows/validate-frontend.yml"
   workflow_dispatch:
 permissions:
   contents: read
