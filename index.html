@@ -174,7 +174,6 @@ function renderIntradayReadout(x){
  if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'بررسی درون‌روزی هنوز اجرا نشده است؛ برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه، دکمه بالا را بزن.':'ابتدا باید غربال تکنیکال روزانه این نماد تأیید شود.')+'</div>';return;}
  const frames=x.intraday?.timeframes||{};
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
- const dailyOk=!!x.technical?.technicalScreenPass;
  const header=dailyOk?'نتیجه بررسی دستی پس از عبور از فیلتر روزانه':'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
  $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>'+header+'</b><br>'+labels.map(([key,label])=>{
   const v=frames[key],state=!dailyOk?'منتظر تأیید روزانه':!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
