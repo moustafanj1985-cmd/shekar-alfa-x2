@@ -224,7 +224,7 @@ def technical_analysis(candles, relative_volume=None):
     if len(bars) < 50:
         return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLC لازم است"}
     closes = [float(c["close"]) for c in bars]
-    vols = [float(c["volume"]) for c in bars]
+    vols = [float(c["volume"]) for c in bars if isinstance(c.get("volume"), (int, float)) and c["volume"] > 0]
     lastbar = bars[-1]
     last = closes[-1]
     sma20 = sum(closes[-20:]) / 20
