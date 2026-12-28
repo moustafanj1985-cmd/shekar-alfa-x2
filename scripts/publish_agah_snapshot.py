@@ -112,7 +112,8 @@ def get_tindex_candles(session, symbol, market_date, limit=260):
     """Fetch complete daily OHLC bars from Tindex's public TSETMC chart proxy."""
     from urllib.parse import quote
 
-    encoded = quote(str(symbol), safe="")
+    slug = str(symbol).replace(" ", "-")
+    encoded = quote(slug, safe="")
     url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1y&interval=daily"
     headers = {
         "Accept": "application/json",
