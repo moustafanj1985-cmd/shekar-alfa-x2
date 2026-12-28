@@ -82,4 +82,5 @@ function drawSelectedChart(){
  $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | '+(t.technicalPass?'تأیید تکنیکال':'تأیید تکنیکال کامل نیست');
 }
 $('chartSymbol').addEventListener('change',drawSelectedChart);$('connect').addEventListener('click',load);$('query').addEventListener('input',render);$('filter').addEventListener('change',render);
+document.addEventListener('DOMContentLoaded',()=>load());
 </script></body></html>
