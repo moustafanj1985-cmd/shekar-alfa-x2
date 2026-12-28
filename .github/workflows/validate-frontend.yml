@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check Python syntax
+        run: python -m py_compile scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py
       - name: Extract inline JavaScript
         run: python scripts/check_frontend_syntax.py
       - name: Check JavaScript syntax
