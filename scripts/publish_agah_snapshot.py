@@ -221,6 +221,20 @@ def support_resistance(candles, max_levels=3):
             "supports": cluster("support"), "resistances": cluster("resistance")}
 
 
+def numeric_field(row, *keys):
+    """Return the first positive numeric value found in a market/screener row."""
+    if not isinstance(row, dict):
+        return None
+    for key in keys:
+        try:
+            number = float(row.get(key))
+        except (TypeError, ValueError):
+            continue
+        if number > 0:
+            return number
+    return None
+
+
 def technical_analysis(candles, relative_volume=None):
     # Score-based daily setup: trend, structure, momentum, volume and candle quality.
     bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
@@ -321,6 +335,46 @@ def technical_analysis(candles, relative_volume=None):
     weekly_change4w = ((weekly_closes[-1] / weekly_closes[-5] - 1) * 100
                        if len(weekly_closes) >= 5 and weekly_closes[-5] else None)
 
+    # Structural pullback model adapted from the supplied 15-session formula.
+    # This project stores candles oldest-first; the supplied formula indexes newest-first.
+    pullback_structure_available = len(bars) >= 15
+    pullback_old_high = pullback_old_low = None
+    pullback_mid_peak = pullback_mid_low = pullback_recent_low = None
+    pullback_depth_pct = None
+    pullback_trend_structure = pullback_invalidated = pullback_setup = False
+    pullback_candle_rebound = False
+    if pullback_structure_available:
+        old_window = bars[-15:-8]
+        middle_window = bars[-8:-3]
+        recent_window = bars[-3:]
+        pullback_old_high = max(float(c["high"]) for c in old_window)
+        pullback_old_low = min(float(c["low"]) for c in old_window)
+        pullback_mid_peak = max(float(c["high"]) for c in middle_window)
+        pullback_mid_low = min(float(c["low"]) for c in middle_window)
+        pullback_recent_low = min(float(c["low"]) for c in recent_window)
+        pullback_depth_pct = ((pullback_mid_peak - pullback_recent_low) /
+                              pullback_mid_peak * 100) if pullback_mid_peak > 0 else None
+        pullback_trend_structure = bool(
+            pullback_mid_peak >= 1.03 * pullback_old_high
+            and pullback_mid_low > pullback_old_low
+        )
+        pullback_invalidated = bool(
+            pullback_trend_structure and pullback_recent_low <= pullback_old_low
+        )
+        pullback_setup = bool(
+            pullback_trend_structure and not pullback_invalidated
+            and pullback_depth_pct is not None
+            and 2.0 <= pullback_depth_pct <= 8.0
+            and last <= 0.99 * pullback_mid_peak
+        )
+        previous_close = closes[-2] if len(closes) >= 2 else None
+        pullback_candle_rebound = bool(
+            pullback_setup
+            and last >= 1.015 * pullback_recent_low
+            and lastbar["close"] > lastbar["open"]
+            and previous_close is not None and last > previous_close
+        )
+
     candle_range = float(lastbar["high"]) - float(lastbar["low"])
     close_location = ((last - float(lastbar["low"])) / candle_range) if candle_range > 0 else 0
     bullish_candle = last > float(lastbar["open"]) and close_location >= 0.65
@@ -328,7 +382,7 @@ def technical_analysis(candles, relative_volume=None):
     near_ma20 = abs(last / sma20 - 1) <= 0.025 if sma20 else False
     rebound = near_ma20 and bullish_candle and relvol is not None and relvol >= 1.2
     breakout_confirmed = breakout and bullish_candle and relvol is not None and relvol >= 1.5
-    entry_trigger = breakout_confirmed or rebound
+    entry_trigger = breakout_confirmed or rebound or pullback_candle_rebound
 
     trend_points = (12 if last > sma20 else 0) + (8 if sma20 > sma50 else 0) + (5 if sma20 > sma20_prev else 0)
     structure_points = (10 if last > sma50 else 0) + (10 if last > high20 else 0)
@@ -356,6 +410,15 @@ def technical_analysis(candles, relative_volume=None):
         "weeklyTrendPass": weekly_trend_pass, "weeklyChange4wPct": weekly_change4w,
         "breakout20": breakout, "breakoutConfirmed": breakout_confirmed,
         "pullbackRebound": rebound, "entryTrigger": entry_trigger,
+        "pullbackStructureAvailable": pullback_structure_available,
+        "pullbackTrendStructure": pullback_trend_structure,
+        "pullbackSetupPass": pullback_setup,
+        "pullbackCandleReboundPass": pullback_candle_rebound,
+        "pullbackInvalidated": pullback_invalidated,
+        "pullbackDepthPct": pullback_depth_pct,
+        "pullbackPeak": pullback_mid_peak,
+        "pullbackOldLow": pullback_old_low,
+        "pullbackRecentLow": pullback_recent_low,
         "score": score, "trendPoints": trend_points, "structurePoints": structure_points,
         "momentumPoints": momentum_points, "volumePoints": volume_points,
         "candlePoints": candle_points, "adxPoints": adx_points,
@@ -670,6 +733,91 @@ def main():
             and (tech.get("relativeVolume30") or 0) >= 1.2
             and (tech.get("macdBullish") or tech.get("aboveSma20"))
         )
+
+        # A pullback is "ready" only after price, flow, buyer power and liquidity confirm.
+        screen_row = screener_by_isin.get(isin) or {}
+        live_low = numeric_field(row, "minPrice", "priceMin", "PriceMin", "pMin")
+        live_first = numeric_field(row, "firstPrice", "openingPrice", "FirstPrice", "pFirst")
+        live_close = numeric_field(row, "closingPriceToday", "closingPrice", "ClosingPriceToday", "pClosing")
+        live_last = numeric_field(row, "lastPrice", "LastPrice", "pDrCotVal")
+        live_high = numeric_field(row, "maxPrice", "priceMax", "PriceMax", "pMax")
+        if all(v is not None for v in (live_low, live_first, live_close, live_last, live_high)):
+            live_rebound = bool(
+                tech.get("pullbackSetupPass")
+                and tech.get("pullbackOldLow") is not None
+                and live_low > tech["pullbackOldLow"]
+                and live_low >= 0.99 * (tech.get("pullbackRecentLow") or live_low)
+                and live_last >= 1.015 * live_low
+                and live_last > live_first and live_last > live_close
+                and live_last <= 0.99 * live_high
+            )
+            rebound_source = "live_market"
+        else:
+            live_rebound = bool(tech.get("pullbackCandleReboundPass"))
+            rebound_source = "daily_candle" if live_rebound else "not_confirmed"
+
+        flow_value = numeric_field(row, "maximumCashFlow", "MaximumCashFlow")
+        if flow_value is None:
+            flow_value = numeric_field(screen_row, "MaximumCashFlow", "maximumCashFlow")
+        buyer_power_value = numeric_field(row, "customerPowerByFormula", "CustomerPowerByFormula")
+        if buyer_power_value is None:
+            buyer_power_value = numeric_field(screen_row, "CustomerPowerByFormula", "customerPowerByFormula")
+        avg_value = numeric_field(detail_stats.get(isin) or {}, "capitalAvg30Days")
+        avg_volume = numeric_field(detail_stats.get(isin) or {}, "volumeAvg30Days")
+        traded_value = numeric_field(row, "tradeCapital", "TradeCapital", "qTotCap", "QTotCap")
+        if traded_value is None:
+            traded_value = numeric_field(screen_row, "TradeCapital", "tradeCapital")
+        traded_volume = numeric_field(row, "tradeQuantity", "TradeQuantity", "qTotTran5J", "QTotTran5J")
+        if traded_volume is None:
+            traded_volume = numeric_field(screen_row, "TradeQuantity", "tradeQuantity")
+        trade_count = numeric_field(row, "tradeCount", "TradeCount", "zTotTran", "ZTotTran")
+        flow_pass = bool(flow_value is not None and flow_value > 0
+                         and buyer_power_value is not None and buyer_power_value >= 1.5)
+        liquidity_pass = bool(
+            avg_value is not None and avg_value >= 50_000_000_000
+            and traded_value is not None and traded_value >= 0.20 * avg_value
+            and avg_volume is not None and traded_volume is not None
+            and traded_volume >= 0.25 * avg_volume
+            and trade_count is not None and trade_count >= 50
+        )
+        tech["pullbackReboundPass"] = live_rebound
+        tech["pullbackReboundSource"] = rebound_source
+        tech["pullbackFlowPass"] = flow_pass
+        tech["pullbackLiquidityPass"] = liquidity_pass
+        tech["pullbackReadyPass"] = bool(
+            tech.get("pullbackSetupPass") and live_rebound and flow_pass
+            and liquidity_pass and tech.get("candleFresh") and tech.get("tradable")
+        )
+        tech["pullbackWatchPass"] = bool(
+            tech.get("pullbackSetupPass") and not tech["pullbackReadyPass"]
+            and tech.get("candleFresh") and tech.get("tradable")
+        )
+        tech["pullbackInvalidPass"] = bool(
+            tech.get("pullbackInvalidated") and tech.get("candleFresh") and tech.get("tradable")
+        )
+        if tech["pullbackReadyPass"]:
+            tech["pullbackStatus"] = "ready"
+            tech["pullbackReason"] = "پولبک، برگشت قیمت، ورود پول، قدرت خریدار و نقدشوندگی تأیید شده‌اند"
+        elif tech["pullbackInvalidPass"]:
+            tech["pullbackStatus"] = "invalid"
+            tech["pullbackReason"] = "کف ساختاری دوره قدیمی شکسته شده است"
+        elif tech["pullbackWatchPass"]:
+            tech["pullbackStatus"] = "watch"
+            if not live_rebound:
+                tech["pullbackReason"] = "پولبک معتبر است؛ برگشت قیمت هنوز تأیید نشده"
+            elif not flow_pass:
+                tech["pullbackReason"] = "برگشت دیده شده؛ ورود پول حقیقی یا قدرت خریدار کافی نیست"
+            elif not liquidity_pass:
+                tech["pullbackReason"] = "برگشت دیده شده؛ شرط نقدشوندگی کامل نیست"
+            else:
+                tech["pullbackReason"] = "در انتظار تأیید تازگی کندل یا وضعیت مجاز نماد"
+        elif not tech.get("pullbackStructureAvailable"):
+            tech["pullbackStatus"] = "unavailable"
+            tech["pullbackReason"] = "برای ارزیابی پولبک حداقل ۱۵ کندل معتبر لازم است"
+        else:
+            tech["pullbackStatus"] = "none"
+            tech["pullbackReason"] = "ساختار پولبک صعودی معتبر شناسایی نشد"
+
         tech["strictTechnicalPass"] = tech["technicalScreenPass"]
         tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
 
