@@ -872,7 +872,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    }else{
     progress.textContent=s.message||'در انتظار اولین snapshot معتبر';
    }
-  }catch(e){progress.textContent='سرور محلی فعال نیست؛ برای وضعیت دریافت و پایش سروری، python collector.py را اجرا کن.';progress.className='notice warn';}
+  }catch(e){progress.textContent='نسخه وب GitHub Pages فعال است؛ داده بازار از مسیر GitHub Actions به‌روزرسانی زمان‌بندی‌شده می‌شود. وضعیت اجرای دریافت در این صفحه قابل مشاهده نیست.';progress.className='notice warn';}
  }
  async function pollMonitoring(){
   try{
@@ -892,7 +892,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     }
    }
    status.textContent=(fresh&&fresh.length?'هشدار جدید: '+fresh.slice(-6).map(a=>a.symbol).join('، ')+' · ':'')+(serverEnabled?'پایش سروری روشن است؛ ':'پایش سروری خاموش است؛ ')+alerts.length.toLocaleString('fa-IR')+' هشدار ثبت‌شده';
-  }catch(e){serverEnabled=false;paint();status.textContent='پایش سروری در دسترس نیست؛ فقط در اجرای محلی collector.py فعال می‌شود.';}
+  }catch(e){serverEnabled=false;paint();status.textContent='پایش و هشدار سمت سرور در GitHub Pages فعال نیست؛ فقط snapshot بازار به‌صورت زمان‌بندی‌شده منتشر می‌شود.';}
  }
  button.addEventListener('click',async()=>{
   button.disabled=true;
