@@ -24,6 +24,22 @@ HEADERS = {
     "Origin": "https://research.agah.com",
 }
 OUT = Path("data/market.json")
+PROGRESS_FILE = Path("data/collector-progress.json")
+
+def write_progress(stage, percent, completed=None, total=None, message=None):
+    payload = {
+        "stage": stage, "percent": max(0, min(100, int(percent))),
+        "completed": completed, "total": total,
+        "message": message or stage,
+        "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        PROGRESS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temp = PROGRESS_FILE.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        temp.replace(PROGRESS_FILE)
+    except OSError:
+        pass
 
 def get_json(session, name, url, params=None):
     response = session.get(url, headers=HEADERS, params=params, timeout=30)
@@ -772,6 +788,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
 
 
 def main():
+    write_progress("connecting", 3, message="اتصال به منابع عمومی بازار")
     session = requests.Session(impersonate="chrome")
     market = get_json(session, "market", URLS["market"])
     summary = get_json(session, "summary", URLS["summary"])
@@ -785,6 +802,7 @@ def main():
         raise RuntimeError("Unexpected summary or catalog schema")
     if not isinstance(screener_meta, dict) or not isinstance(screener_meta.get("columns"), list) or not isinstance(screener_rows, list):
         raise RuntimeError("Unexpected stock screener schema")
+    write_progress("market_received", 15, message="داده تابلو و غربالگر دریافت شد")
 
     column_names = {str(c["id"]): c["name"] for c in screener_meta["columns"] if "id" in c and "name" in c}
     screen_fields = {
@@ -846,7 +864,8 @@ def main():
     trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
     market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
     live_candles_by_isin = {}
-    for row in candle_targets:
+    write_progress("daily_history", 25, 0, len(candle_targets), "دریافت تاریخچه روزانه ۶۵ جلسه معاملاتی")
+    for candle_index, row in enumerate(candle_targets):
         isin = row.get("InstrumentIsin")
         symbol = row.get("Symbol")
         if not isin or not symbol:
@@ -856,6 +875,7 @@ def main():
             time.sleep(0.2)
         except Exception as exc:
             print("LIVE_CANDLE_ERROR", symbol, str(exc)[:180])
+        write_progress("daily_history", 25 + int(35 * (candle_index + 1) / max(1, len(candle_targets))), candle_index + 1, len(candle_targets), "تاریخچه روزانه: " + str(candle_index + 1) + " از " + str(len(candle_targets)))
 
     detail_stats = {}
     for row in candle_targets:
@@ -1095,6 +1115,19 @@ def main():
                 }
                 print("INTRADAY_CANDLE_ERROR", symbol, message)
 
+    daily_history_counts = {
+        str(isin): len([c for c in bars if isinstance(c, dict) and c.get("time")])
+        for isin, bars in candles_by_isin.items()
+    }
+    daily_history_coverage = {
+        "targetTradingSessions": 65,
+        "symbolsChecked": len(daily_history_counts),
+        "symbolsWith65Sessions": sum(1 for count in daily_history_counts.values() if count >= 65),
+        "symbolsBelow65Sessions": sum(1 for count in daily_history_counts.values() if count < 65),
+        "countsByIsin": daily_history_counts,
+        "source": "TSETMC daily OHLC via Tindex; counts are actual valid trading candles",
+    }
+    write_progress("calculating", 88, message="محاسبه شاخص‌ها، سطوح و تأییدهای تکنیکال")
     fetched_at = datetime.now(timezone.utc).isoformat()
     history_path = Path("data/daily-history.json")
     if history_path.exists():
@@ -1170,6 +1203,7 @@ def main():
         "marketContext": market_context,
         "sectorIndexStats": sector_index_stats,
         "sectorPeerStats": sector_peer_stats,
+        "dailyHistoryCoverage": daily_history_coverage,
         "candleCoverage": {
             "marketSymbols": len(market),
             "symbolsWith50PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 50),
@@ -1181,8 +1215,12 @@ def main():
         "supportResistance": support_resistance_by_isin,
         "intradayCandles": intraday_candles,
     }
+    write_progress("writing_snapshot", 96, message="اعتبارسنجی و ذخیره فایل بازار")
+    if not isinstance(output.get("market"), list) or len(output["market"]) < 500 or not output.get("fetchedAtUtc"):
+        raise RuntimeError("Refusing to publish an invalid market snapshot")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    write_progress("complete", 100, len(output["market"]), len(output["market"]), "market.json با موفقیت و با داده معتبر بروزرسانی شد")
     print(json.dumps({
         "ok": True,
         "fetchedAtUtc": output["fetchedAtUtc"],
@@ -1197,6 +1235,12 @@ def main():
         "confirmationHistoryDates": confirmation_history["windowDates"],
         "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
         "candleCoverage": output["candleCoverage"],
+        "dailyHistoryCoverage": {
+            "targetTradingSessions": daily_history_coverage["targetTradingSessions"],
+            "symbolsChecked": daily_history_coverage["symbolsChecked"],
+            "symbolsWith65Sessions": daily_history_coverage["symbolsWith65Sessions"],
+            "symbolsBelow65Sessions": daily_history_coverage["symbolsBelow65Sessions"],
+        },
         "marketRegime": market_context.get("regime"),
         "marketPass": market_context.get("pass"),
         "industryIndexCount": sum(1 for x in sector_index_stats.values() if x.get("available")),
