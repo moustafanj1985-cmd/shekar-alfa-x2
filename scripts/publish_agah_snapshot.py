@@ -36,36 +36,79 @@ def get_json(session, name, url, params=None):
     return data
 
 
-def get_mofid_candles(session, isin, days=420, limit=120):
-    """Fetch adjusted daily OHLC candles from the public Mofid Bourse View gateway."""
-    now = int(time.time())
-    accept_info = f"{int(time.time() * 1000) * 4564567}.3094776426"
+def get_tsetmc_candles(session, symbol, isin, limit=120):
+    """Fetch daily OHLCV from TSETMC CDN, matching the search result to the Agah ISIN."""
+    from urllib.parse import quote
+
+    base = "https://cdn.tsetmc.com/api"
     headers = {
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
-        "Referer": "https://bv.emofid.com/market",
-        "Origin": "https://bv.emofid.com",
-        "accept-info": accept_info,
-        "sec-fetch-dest": "empty",
-        "sec-fetch-mode": "cors",
-        "sec-fetch-site": "same-origin",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+        "Accept": "application/json,text/plain,*/*",
+        "Referer": "https://www.tsetmc.com/",
+        "Origin": "https://www.tsetmc.com",
     }
-    response = session.get(
-        "https://bv.emofid.com/gateway/quotes/history",
-        params={"symbol": isin, "resolution": "1D", "from_time": now-days*86400,
-                "to_time": now, "adjusted": "true"},
-        headers=headers, timeout=10,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    if payload.get("s") != "ok":
-        return []
-    cols = [payload.get(k) or [] for k in ("t", "o", "h", "l", "c", "v", "val")]
+
+    search_url = base + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
+    search_response = session.get(search_url, headers=headers, timeout=18)
+    search_response.raise_for_status()
+    search_payload = search_response.json()
+    matches = search_payload.get("instrumentSearch") or []
+    exact = [x for x in matches if str(x.get("cIsin") or "").upper() == str(isin).upper()]
+    if not exact:
+        exact = [x for x in matches if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()]
+    if not exact:
+        raise RuntimeError("نماد در جستجوی TSETMC با ISIN/نام دقیق تطبیق داده نشد")
+    ins_code = exact[0].get("insCode")
+    if not ins_code:
+        raise RuntimeError("InsCode در پاسخ جستجوی TSETMC موجود نیست")
+
+    chart_url = base + "/ClosingPrice/GetChartData/" + str(ins_code) + "/D"
+    chart_response = session.get(chart_url, headers=headers, timeout=22)
+    chart_response.raise_for_status()
+    chart_payload = chart_response.json()
+    records = chart_payload.get("closingPriceChartData") or []
+    if not isinstance(records, list) or not records:
+        raise RuntimeError("TSETMC ChartData داده روزانه برنگرداند")
+
+    def number(record, *keys):
+        for key in keys:
+            value = record.get(key)
+            if value is not None and value != "":
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    continue
+        return None
+
     candles = []
-    for t, o, h, lo, c, v, val in zip(*cols):
-        candles.append({"time": datetime.fromtimestamp(t, timezone(timedelta(hours=3, minutes=30))).strftime("%Y-%m-%d"),
-                        "open": o, "high": h, "low": lo, "close": c,
-                        "volume": v, "value": val})
+    for record in records:
+        day = record.get("dEven") or record.get("date")
+        if day is None:
+            continue
+        day_text = str(day)
+        if len(day_text) == 8 and day_text.isdigit():
+            day_text = day_text[:4] + "-" + day_text[4:6] + "-" + day_text[6:8]
+        op = number(record, "pFirst", "priceFirst", "open")
+        hi = number(record, "pMax", "priceMax", "high")
+        lo = number(record, "pMin", "priceMin", "low")
+        close = number(record, "pClosing", "closingPrice", "close", "pDrCotVal")
+        volume = number(record, "qTotTran5J", "tradeVolume", "volume", "zTotTran")
+        value = number(record, "qTotCap", "tradeValue", "value")
+        if close is None:
+            continue
+        # Some chart payloads expose only close/volume; preserve a valid close-only bar
+        # rather than inventing OHLC values. The UI/analysis will mark unavailable ranges.
+        candles.append({
+            "time": day_text,
+            "open": op if op is not None else close,
+            "high": hi if hi is not None else close,
+            "low": lo if lo is not None else close,
+            "close": close,
+            "volume": volume,
+            "value": value,
+        })
+
+    candles.sort(key=lambda x: x["time"])
     return candles[-limit:]
 
 
@@ -202,7 +245,7 @@ def main():
             continue
         try:
             time.sleep(0.35)
-            candles = get_mofid_candles(session, isin)
+            candles = get_tsetmc_candles(session, row.get("Symbol"), isin)
             candles_by_isin[isin] = candles
             technical_stats[isin] = technical_analysis(candles)
         except Exception as exc:
@@ -258,7 +301,7 @@ def main():
             confirmation_days[isin] = confirmation_days.get(isin, 0) + 1
 
     output = {
-        "source": "Agah public market API",
+        "source": "Agah public market API + TSETMC CDN daily chart",
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
         "dailyHistoryDates": [d.get("date") for d in days],
