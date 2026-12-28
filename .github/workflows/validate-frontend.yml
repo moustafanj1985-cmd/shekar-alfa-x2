@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - "index.html"
+      - "collector.py"
+      - "scripts/test_security.py"
+      - ".github/workflows/validate-frontend.yml"
       - "scripts/check_frontend_syntax.py"
       - "scripts/test_intraday_screening.js"
       - ".github/workflows/validate-frontend.yml"
@@ -16,7 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check Python syntax
-        run: python -m py_compile scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py
+        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_security.py
+      - name: Test local privacy and request protections
+        run: python scripts/test_security.py
       - name: Extract inline JavaScript
         run: python scripts/check_frontend_syntax.py
       - name: Check JavaScript syntax
