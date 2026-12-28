@@ -396,13 +396,13 @@ def get_industry_context(isin, screener_by_isin, peer_stats, sector_index_stats)
     if index and index.get("available"):
         passed = bool(index.get("trendPass") and (index.get("change5dPct") or 0) > 0)
         source = "Tindex sector index"
-        label = index.get("source") or slug
+        label = slug
     else:
         passed = bool(peer and peer.get("peerPass"))
         source = "Agah peer breadth"
         label = "گروه هم‌صنعت " + code if code else "صنعت نامشخص"
     return {
-        "available": bool(index and index.get("available") or peer),
+        "available": bool((index and index.get("available")) or (peer and peer.get("memberCount", 0) >= 3)),
         "sectorCode": code or None, "indexSlug": slug,
         "pass": passed, "source": source, "label": label,
         "index": index, "peer": peer,
