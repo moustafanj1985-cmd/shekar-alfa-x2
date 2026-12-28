@@ -108,11 +108,14 @@ def get_tsetmc_candles(session, symbol, isin, limit=120):
 
 
 
+TINDEX_SLUG_OVERRIDES = {"فنقره": "نقره", "ونگین": "گنگین", "فساپ": "فپوشش"}
+
+
 def get_tindex_candles(session, symbol, market_date, limit=260):
     """Fetch complete daily OHLC bars from Tindex's public TSETMC chart proxy."""
     from urllib.parse import quote
 
-    slug = str(symbol).replace(" ", "-")
+    slug = TINDEX_SLUG_OVERRIDES.get(str(symbol), str(symbol).replace(" ", "-"))
     encoded = quote(slug, safe="")
     url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1y&interval=daily"
     headers = {
