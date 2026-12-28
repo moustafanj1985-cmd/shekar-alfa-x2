@@ -587,6 +587,7 @@ def main():
         candles_by_isin[isin] = candles
         tech = technical_analysis(candles, row.get("suspiciousValue"))
         industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats, market_context)
+        tech["baseTechnicalPass"] = bool(tech.get("technicalPass"))
         tech["baseFinalPass"] = bool(tech.get("finalPass"))
         tech["marketContext"] = {
             "regime": market_context.get("regime"),
@@ -600,6 +601,7 @@ def main():
         tech["industryPass"] = bool(industry_context.get("pass"))
         tech["candleFresh"] = bool(candles and candles[-1].get("time") == market_date)
         tech["tradable"] = bool((row.get("status") or {}).get("isOkToTrade"))
+        tech["technicalScreenPass"] = bool(tech["baseTechnicalPass"] and tech["candleFresh"] and tech["tradable"])
         tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
         technical_stats[isin] = tech
         support_resistance_by_isin[isin] = support_resistance(candles)
