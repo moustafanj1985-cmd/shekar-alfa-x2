@@ -197,11 +197,11 @@ async function loadIntradayForSelected(x,requestId){
    const latest=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode);
    ticks=Array.isArray(latest.trade)?latest.trade:[];
   }catch(e){}
-  if(ticks.length<20){
+  try{
    const history=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false');
    const historyTicks=Array.isArray(history.tradeHistory)?history.tradeHistory:[];
    if(historyTicks.length>ticks.length)ticks=historyTicks;
-  }
+  }catch(e){if(!ticks.length)throw e;}
   if(!ticks.length)throw new Error('فهرست معاملات درون‌روزی برای '+dailyDate+' خالی است؛ منبع ممکن است معاملات امروز را پس از پایان پردازش منتشر کند');
   const raw={};
   raw['45m']=aggregateTsetmcTicks(ticks,dailyDate,45);
