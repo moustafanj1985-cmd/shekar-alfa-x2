@@ -5,6 +5,7 @@ on:
     paths:
       - "index.html"
       - "scripts/check_frontend_syntax.py"
+      - "scripts/test_intraday_screening.js"
       - ".github/workflows/validate-frontend.yml"
   workflow_dispatch:
 permissions:
