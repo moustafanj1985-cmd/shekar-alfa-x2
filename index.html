@@ -254,7 +254,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
  }
  if(intradayLoading[cacheKey])return;
  intradayLoading[cacheKey]=true;
- if(!quiet)$('intradayReadout').innerHTML='<div class="notice">کندل روزانه تأیید شده؛ در حال دریافت معاملات TSETMC و ساخت کندل‌های ۴۵، ۱۵ و ۵ دقیقه‌ای…</div>';
+ if(!quiet){$('intradayReadout').innerHTML='<div class="notice">کندل روزانه تأیید شده؛ دریافت خودکار معاملات TSETMC و ساخت کندل‌های ۴۵، ۱۵ و ۵ دقیقه‌ای…</div>';renderIntradayReadout(x);}
  try{
   const insCode=await resolveTsetmcInsCode(x);
   const dateKey=dailyDate.replace(/-/g,'');
@@ -470,6 +470,9 @@ async function drawSelectedChart(){
  $('indicatorReadout').innerHTML='<span class="stat">RSI(14)<b>'+fmt(t.rsi14)+'</b></span><span class="stat">MACD<b>'+(t.macd===undefined?'—':Number(t.macd).toFixed(2))+'</b></span><span class="stat">Signal<b>'+(t.macdSignal===undefined?'—':Number(t.macdSignal).toFixed(2))+'</b></span><span class="stat">MA20<b>'+fmt(t.sma20)+'</b></span><span class="stat">MA50<b>'+fmt(t.sma50)+'</b></span><span class="stat">ADX(14)<b>'+fmt(t.adx14)+'</b></span><span class="stat">حجم نسبی ۳۰روزه<b>'+fmt(t.relativeVolume30)+'×</b></span><span class="stat">امتیاز تکنیکال<b>'+fmt(t.score)+'/100</b></span><span class="stat">روند بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">تأیید صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">قدرت نسبی صنعت ۵روزه<b>'+fmt(t.industryContext?.relativeStrength5dPct)+'٪</b></span><span class="stat">شکست سقف ۲۰روزه<b>'+(t.breakout20?'بله':'خیر')+'</b></span>';
  $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | منبع: '+(x.candleSource||'TSETMC از مسیر تیندکس')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست');
  renderIntradayReadout(x);
+ // پس از رسم و تأیید تاریخچه روزانه، فقط همین نماد به‌صورت خودکار بررسی می‌شود؛ غربال بازار مستقل می‌ماند.
+ const dailyKey=x.id+'_'+String(x.candles.at(-1)?.time||'').slice(0,10);
+ if(dailyKey&&!intradayLoading[dailyKey])loadIntradayForSelected(x,requestId,false,false);
 }
 $('scanIntraday').addEventListener('click',scanIntradayUniverse);
 $('showCandidates').addEventListener('click',()=>{$('query').value='';$('symbolFilter').value='';$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
