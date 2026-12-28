@@ -11,9 +11,25 @@ import requests
 MARKET_FILE = Path("data/market.json")
 CANDLE_DIR = Path("data/candles")
 STATUS_FILE = Path("data/candles-status.json")
+INDICES_FILE = Path("data/indices.json")
 BASE = "https://tindex.app/_data/stock-market/symbol"
 PAUSE_SECONDS = 0.40
 TIMEOUT_SECONDS = 15
+MARKET_INDEX_SLUGS = ["TEDPIX", "TEDPIX-EQUAL-WEIGHT", "IFB-INDEX"]
+SECTOR_INDEX_SLUGS = [
+    "tse-sector-etf", "tse-sector-chemicals", "tse-sector-investment-companies",
+    "tse-sector-base-metals", "tse-sector-pharmaceuticals", "tse-sector-food-and-beverage",
+    "tse-sector-cement-lime-gypsum", "tse-sector-automotive-and-parts",
+    "tse-sector-insurance-and-pension", "tse-sector-real-estate-development",
+    "tse-sector-agriculture", "tse-sector-other-non-metallic-minerals",
+    "tse-sector-metal-ore-mining", "tse-sector-computer-services", "tse-sector-sugar",
+    "tse-sector-banks", "tse-sector-transport-and-logistics",
+    "tse-sector-electrical-machinery", "tse-sector-machinery-and-equipment",
+    "tse-sector-financial-auxiliary-services", "tse-sector-petroleum-products",
+    "tse-sector-other-financial-intermediation", "tse-sector-utilities",
+    "tse-sector-rubber-and-plastic", "tse-sector-industrial-conglomerates",
+    "tse-sector-fabricated-metal-products",
+]
 
 
 def decode_candles(payload):
