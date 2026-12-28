@@ -491,6 +491,16 @@ def main():
             candle_status = json.loads(status_path.read_text(encoding="utf-8"))
         except Exception:
             candle_status = {}
+    indices_data = {}
+    indices_path = Path("data/indices.json")
+    if indices_path.exists():
+        try:
+            indices_data = json.loads(indices_path.read_text(encoding="utf-8"))
+        except Exception:
+            indices_data = {}
+    market_context = build_market_context(indices_data)
+    screener_by_isin, sector_peer_stats, sector_index_stats = build_sector_context(market, screener, indices_data)
+
     for row in market:
         isin = row.get("instrumentIsin")
         if not isin:
@@ -504,7 +514,21 @@ def main():
             except Exception:
                 candles = []
         candles_by_isin[isin] = candles
-        technical_stats[isin] = technical_analysis(candles, row.get("suspiciousValue"))
+        tech = technical_analysis(candles, row.get("suspiciousValue"))
+        industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats)
+        tech["baseFinalPass"] = bool(tech.get("finalPass"))
+        tech["marketContext"] = {
+            "regime": market_context.get("regime"),
+            "pass": market_context.get("pass"),
+            "available": market_context.get("available"),
+            "bullishIndices": market_context.get("bullishIndices"),
+            "availableIndices": market_context.get("availableIndices"),
+        }
+        tech["marketPass"] = bool(market_context.get("pass"))
+        tech["industryContext"] = industry_context
+        tech["industryPass"] = bool(industry_context.get("pass"))
+        tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"])
+        technical_stats[isin] = tech
         support_resistance_by_isin[isin] = support_resistance(candles)
 
     fetched_at = datetime.now(timezone.utc).isoformat()
@@ -572,6 +596,9 @@ def main():
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
         "candles": {},
+        "marketContext": market_context,
+        "sectorIndexStats": sector_index_stats,
+        "sectorPeerStats": sector_peer_stats,
         "candleCoverage": {
             "marketSymbols": len(market),
             "symbolsWith50PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 50),
@@ -594,6 +621,9 @@ def main():
         "detailStatsCount": len(detail_stats),
         "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
         "candleCoverage": output["candleCoverage"],
+        "marketRegime": market_context.get("regime"),
+        "marketPass": market_context.get("pass"),
+        "industryIndexCount": sum(1 for x in sector_index_stats.values() if x.get("available")),
         "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
         "technicalUnavailable": {k:v.get("reason") for k,v in technical_stats.items() if not v.get("available")},
         "screenerFirst": screener[0] if screener else {},
