@@ -5,6 +5,44 @@
 <title>شکار سرخطی X2</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101827;color:#edf3fb;font:14px Tahoma,Arial;line-height:1.8;padding:12px}main{max-width:1100px;margin:auto}h1{font-size:22px}.card{background:#19263a;border:1px solid #34445c;border-radius:13px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,input,select{font:inherit;border-radius:8px;padding:10px;border:1px solid #43536b}input,select{background:#0d1726;color:white;min-width:0}button{background:#2677b9;color:white;border:0;font-weight:bold;cursor:pointer}button:disabled{opacity:.5}.muted,small{color:#aabbd0}.notice{background:#42391f;padding:10px;border-radius:8px;font-size:12px}.ok{color:#55dda8}.bad{color:#ff8997}.warn{color:#ffd16c}.stat{background:#0d1726;border-radius:9px;padding:10px;flex:1;min-width:120px}.stat b{display:block;font-size:18px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:1250px;font-size:12px}td,th{text-align:right;padding:9px;border-bottom:1px solid #34445c;white-space:nowrap}.search{flex:1;min-width:180px}@media(max-width:600px){body{padding:8px}.card{padding:11px}}
+
+/* Mobile-first layout */
+html{ -webkit-text-size-adjust:100%; scroll-behavior:smooth }
+body{min-width:320px; padding-bottom:env(safe-area-inset-bottom)}
+button,input,select{min-height:44px; touch-action:manipulation}
+button{white-space:normal}
+.scroll{max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; border-radius:9px}
+.scroll table{min-width:1180px}
+#priceChart,#intradayCharts{max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch}
+#priceChart svg,#intradayCharts svg{max-width:none}
+@media(max-width:700px){
+ body{padding:7px; font-size:14px; line-height:1.75}
+ main{width:100%; max-width:100%}
+ h1{font-size:20px; margin:8px 2px}
+ h3{font-size:16px; margin:5px 0 10px}
+ h4{font-size:14px}
+ .card{padding:10px; margin:9px 0; border-radius:11px}
+ .row{gap:7px}
+ .row>button{flex:1 1 100%; width:100%; min-height:46px}
+ .row>input,.row>select{flex:1 1 100%; width:100%; min-width:0; min-height:46px}
+ .row>.stat{flex:1 1 calc(50% - 7px); min-width:0; padding:8px; font-size:12px}
+ .stat b{font-size:16px; overflow-wrap:anywhere}
+ #connection{display:block; width:100%; overflow-wrap:anywhere}
+ #updated,#chartSummary{display:block; width:100%; overflow-wrap:anywhere}
+ .notice{font-size:12px; line-height:1.8}
+ #filterInfo{overflow-wrap:anywhere}
+ .scroll{margin-inline:-2px; width:calc(100% + 4px)}
+ .scroll table{min-width:1120px; font-size:11px}
+ .scroll td,.scroll th{padding:8px 7px}
+ #symbolDetail .row{align-items:stretch}
+ #intradayReadout .stat{flex-basis:100%}
+}
+@media(max-width:380px){
+ body{padding:5px}
+ .card{padding:8px}
+ .row>.stat{flex-basis:100%}
+ h1{font-size:18px}
+}
 </style></head><body><main>
 <h1>🎯 شکار سرخطی X2</h1>
 <div class="muted">غربالگر بازار با دریافت خودکار داده‌های عمومی آگاه؛ بدون اتصال به حساب معاملاتی</div>
