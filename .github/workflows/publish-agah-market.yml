@@ -35,6 +35,7 @@ jobs:
       INTRADAY_MAX_SYMBOLS: "15"
       INTRADAY_HISTORY_SESSIONS: "20"
       CACHE_VERSION: "v1"
+      MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
 
     steps:
       - name: Checkout
