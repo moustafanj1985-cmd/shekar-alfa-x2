@@ -2,6 +2,12 @@ name: Test TSETMC MarketWatch
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/test-tsetmc-marketwatch.yml"
+      - "scripts/test_marketwatch_excel.py"
 
 permissions:
   contents: read
