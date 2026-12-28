@@ -27,7 +27,7 @@
 </section>
 <section class="card" id="symbolDetail" style="display:none">
 <h3 id="symbolDetailTitle">پرونده اختصاصی نماد</h3>
-<div class="row"><select id="chartSymbol"><option value="">ابتدا داده‌ها را دریافت کن</option></select><span id="chartSummary" class="muted">کندل روزانه و اندیکاتورها پس از دریافت سابقه نمایش داده می‌شوند.</span></div>
+<div class="row"><input id="chartSearch" list="chartSearchOptions" placeholder="جستجوی نماد یا نام شرکت" aria-label="جستجوی نماد برای پرونده اختصاصی"><datalist id="chartSearchOptions"></datalist><select id="chartSymbol"><option value="">ابتدا داده‌ها را دریافت کن</option></select><span id="chartSummary" class="muted">کندل روزانه و اندیکاتورها پس از دریافت سابقه نمایش داده می‌شوند.</span></div>
 <div id="priceChart" style="overflow:auto;margin-top:12px"></div>
 <div id="indicatorReadout" class="row muted"></div><h4>حمایت‌ها و مقاومت‌های محاسبه‌شده</h4><div id="srReadout" class="muted">پس از دریافت کندل کامل OHLC نمایش داده می‌شود.</div>
 </section>
@@ -75,7 +75,9 @@ function populateChartChoices(){
  const sel=$('chartSymbol');const old=sel.value;
  const choices=[...instruments].sort((a,b)=>a.name.localeCompare(b.name,'fa'));
  sel.innerHTML=choices.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')||'<option value="">نمادی دریافت نشده</option>';
+ $('chartSearchOptions').innerHTML=choices.map(x=>'<option value="'+esc(x.name)+'" label="'+esc(x.company||x.id)+'"></option>').join('');
  if(choices.some(x=>x.id===old))sel.value=old;
+ const current=choices.find(x=>x.id===sel.value);if(current)$('chartSearch').value=current.name;
 }
 
 function populateSymbolFilter(){
@@ -129,7 +131,7 @@ async function drawSelectedChart(){
  $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | منبع: '+(x.candleSource||'TSETMC از مسیر تیندکس')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید نهایی':'تأیید نهایی کامل نیست');
 }
 $('showCandidates').addEventListener('click',()=>{$('query').value='';$('symbolFilter').value='';$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
-$('chartSymbol').addEventListener('change',()=>{drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
+function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const exact=instruments.find(x=>x.name.toLocaleLowerCase('fa')===q||x.id.toLocaleLowerCase('fa')===q||x.company.toLocaleLowerCase('fa')===q);const partial=exact||instruments.find(x=>x.name.toLocaleLowerCase('fa').includes(q)||x.company.toLocaleLowerCase('fa').includes(q)||x.id.toLocaleLowerCase('fa').includes(q));if(partial){$('chartSymbol').value=partial.id;drawSelectedChart();}}\n$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});\n$('chartSymbol').addEventListener('change',()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x)$('chartSearch').value=x.name;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
 $('rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-symbol]');if(!tr)return;const id=tr.getAttribute('data-symbol');$('chartSymbol').value=id;$('symbolFilter').value=id;render();drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});$('connect').addEventListener('click',load);$('query').addEventListener('input',render);$('filter').addEventListener('change',render);$('symbolFilter').addEventListener('change',()=>{render();const id=$('symbolFilter').value;if(id){$('chartSymbol').value=id;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});}});
 document.addEventListener('DOMContentLoaded',()=>{load();setInterval(()=>{if(!$('connect').disabled)load()},60000)});
 </script></body></html>
