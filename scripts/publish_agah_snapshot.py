@@ -1251,6 +1251,7 @@ def main():
         "summary": summary,
         "screenerColumns": screener_meta["columns"],
         "screener": screener,
+        "sectorNames": sector_names,
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
         "candles": live_candles_by_isin,
