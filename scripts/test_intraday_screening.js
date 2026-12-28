@@ -117,6 +117,10 @@ assert.deepStrictEqual(fullMarket.map(x=>x.id), ['SYM-A','SYM-B','SYM-C'],
   'scenario 3: full-market scan must ignore query, industry and selected-symbol UI filters');
 assert.deepStrictEqual([controls.query.value,controls.industryFilter.value,controls.symbolFilter.value],
   ['alpha','IND-A','SYM-A'], 'scenario 3: scan must not mutate selected UI controls');
+const renderFunction = extractFunction('render');
+assert(renderFunction.includes("f==='intraday'||((!industry||x.industryKey===industry)") &&
+       renderFunction.includes("selected&&f!=='intraday'"),
+  'scenario 5: intraday results must display full-market passes regardless of UI filters');
 const scanFunction = extractFunction('ensureIntradayForScan');
 assert(scanFunction.includes('const historySessions=20') &&
        scanFunction.includes('loadIntradayForSelected(x,-1,true,true,historySessions)'),
