@@ -79,7 +79,8 @@ function populateSymbolFilter(){
  sel.innerHTML='<option value="">همه نمادها</option>'+choices.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('');
  if(choices.some(x=>x.id===old))sel.value=old;
 }
-\nfunction drawSelectedChart(){
+
+function drawSelectedChart(){
  const x=instruments.find(v=>v.id===$('chartSymbol').value);
  if(!x){$('priceChart').innerHTML='<p class="muted">نمادی انتخاب نشده است.</p>';$('indicatorReadout').innerHTML='';$('srReadout').innerHTML='—';return}
  $('symbolDetail').style.display='block';$('symbolDetailTitle').textContent='پرونده اختصاصی نماد '+x.name;
