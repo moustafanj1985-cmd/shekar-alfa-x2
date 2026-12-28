@@ -15,3 +15,8 @@ data/*.tmp
 # Generated runtime/cache files
 __pycache__/
 *.py[cod]
+# Additional private runtime state (never commit personal monitoring activity)
+data/alert-state.json
+data/collector-progress.json
+data/monitoring-alerts.json
+*.log
