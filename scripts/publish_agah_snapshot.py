@@ -371,8 +371,10 @@ def technical_analysis(candles, relative_volume=None):
         pullback_candle_rebound = bool(
             pullback_setup
             and last >= 1.015 * pullback_recent_low
+            and lastbar["low"] > pullback_old_low
             and lastbar["close"] > lastbar["open"]
             and previous_close is not None and last > previous_close
+            and last <= 0.99 * float(lastbar["high"])
         )
 
     candle_range = float(lastbar["high"]) - float(lastbar["low"])
