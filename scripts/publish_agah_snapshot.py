@@ -168,11 +168,22 @@ def support_resistance(candles, max_levels=3):
 
 
 def technical_analysis(candles):
-    closes = [float(c["close"]) for c in candles if c.get("close") is not None]
-    if len(closes) < 35:
-        return {"available": False, "reason": "کمتر از ۳۵ کندل معتبر"}
+    # Score-based daily setup: trend, structure, momentum, volume and candle quality.
+    bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
+                                     for k in ("open", "high", "low", "close"))
+            and isinstance(c.get("volume"), (int, float))]
+    if len(bars) < 50:
+        return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLCV لازم است"}
+    closes = [float(c["close"]) for c in bars]
+    vols = [float(c["volume"]) for c in bars]
+    lastbar = bars[-1]
+    last = closes[-1]
     sma20 = sum(closes[-20:]) / 20
-    sma50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else None
+    sma50 = sum(closes[-50:]) / 50
+    sma20_prev = sum(closes[-21:-1]) / 20
+    vol_avg20 = sum(vols[-21:-1]) / 20
+    relvol = vols[-1] / vol_avg20 if vol_avg20 > 0 else None
+
     changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
     gains = [max(x, 0) for x in changes]
     losses = [max(-x, 0) for x in changes]
@@ -182,32 +193,52 @@ def technical_analysis(candles):
         avg_gain = (avg_gain * 13 + gain) / 14
         avg_loss = (avg_loss * 13 + loss) / 14
     rsi = 100 if avg_loss == 0 else 100 - 100 / (1 + avg_gain / avg_loss)
+
     ema12, ema26 = ema(closes, 12), ema(closes, 26)
     macd_line = ema12 - ema26 if ema12 is not None and ema26 is not None else None
-    # Signal EMA is calculated over the full rolling MACD series.
     macd_series = []
     for i in range(26, len(closes) + 1):
         a, b = ema(closes[:i], 12), ema(closes[:i], 26)
         if a is not None and b is not None:
             macd_series.append(a-b)
     signal = ema(macd_series, 9) if len(macd_series) >= 9 else None
-    high20 = max(float(c["high"]) for c in candles[-21:-1] if c.get("high") is not None) if len(candles) >= 21 else None
-    last = closes[-1]
-    return {
-        "available": True, "candleCount": len(closes), "lastClose": last,
-        "sma20": sma20, "sma50": sma50, "rsi14": rsi,
-        "macd": macd_line, "macdSignal": signal,
-        "high20Previous": high20,
-        "aboveSma20": last > sma20,
-        "aboveSma50": last > sma50 if sma50 is not None else None,
-        "bullishMa": sma50 is not None and sma20 > sma50,
-        "macdBullish": macd_line is not None and signal is not None and macd_line > signal,
-        "breakout20": high20 is not None and last > high20,
-        "technicalPass": sma50 is not None and last > sma20 and last > sma50
-                         and sma20 > sma50 and 50 <= rsi <= 70
-                         and macd_line is not None and signal is not None and macd_line > signal,
-    }
 
+    high20 = max(float(c["high"]) for c in bars[-21:-1])
+    low20 = min(float(c["low"]) for c in bars[-21:-1])
+    candle_range = float(lastbar["high"]) - float(lastbar["low"])
+    close_location = ((last - float(lastbar["low"])) / candle_range) if candle_range > 0 else 0
+    bullish_candle = last > float(lastbar["open"]) and close_location >= 0.65
+    breakout = last > high20
+    near_ma20 = abs(last / sma20 - 1) <= 0.025 if sma20 else False
+    rebound = near_ma20 and bullish_candle and relvol is not None and relvol >= 1.2
+    breakout_confirmed = breakout and bullish_candle and relvol is not None and relvol >= 1.5
+    entry_trigger = breakout_confirmed or rebound
+
+    trend_points = (15 if last > sma20 else 0) + (10 if sma20 > sma50 else 0) + (5 if sma20 > sma20_prev else 0)
+    structure_points = (10 if last > sma50 else 0) + (10 if last > high20 else 0)
+    momentum_points = (10 if macd_line is not None and signal is not None and macd_line > signal else 0) + (10 if 50 <= rsi <= 70 else 0)
+    volume_points = 15 if relvol is not None and relvol >= 1.5 else (8 if relvol is not None and relvol >= 1.2 else 0)
+    candle_points = 15 if bullish_candle else 0
+    score = trend_points + structure_points + momentum_points + volume_points + candle_points
+    trend_ok = last > sma20 and sma20 > sma50
+    technical_pass = trend_ok and score >= 60
+    final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger
+    return {
+        "available": True, "candleCount": len(bars), "lastClose": last,
+        "sma20": sma20, "sma50": sma50, "rsi14": rsi,
+        "macd": macd_line, "macdSignal": signal, "high20Previous": high20,
+        "volumeAvg20": vol_avg20, "relativeVolume20": relvol,
+        "closeLocation": close_location, "bullishCandle": bullish_candle,
+        "breakout20": breakout, "breakoutConfirmed": breakout_confirmed,
+        "pullbackRebound": rebound, "entryTrigger": entry_trigger,
+        "score": score, "trendPoints": trend_points, "structurePoints": structure_points,
+        "momentumPoints": momentum_points, "volumePoints": volume_points,
+        "candlePoints": candle_points,
+        "aboveSma20": last > sma20, "aboveSma50": last > sma50,
+        "bullishMa": sma20 > sma50,
+        "macdBullish": macd_line is not None and signal is not None and macd_line > signal,
+        "technicalPass": technical_pass, "finalPass": final_pass,
+    }
 
 def main():
     session = requests.Session(impersonate="chrome")
