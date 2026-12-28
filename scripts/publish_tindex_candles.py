@@ -15,6 +15,7 @@ INDICES_FILE = Path("data/indices.json")
 BASE = "https://tindex.app/_data/stock-market/symbol"
 PAUSE_SECONDS = 0.40
 TIMEOUT_SECONDS = 15
+TINDEX_SLUG_OVERRIDES = {"فنقره": "نقره", "ونگین": "گنگین", "فساپ": "فپوشش"}
 MARKET_INDEX_SLUGS = ["TEDPIX", "TEDPIX-EQUAL-WEIGHT", "IFB-INDEX"]
 SECTOR_INDEX_SLUGS = [
     "tse-sector-etf", "tse-sector-chemicals", "tse-sector-investment-companies",
@@ -120,7 +121,7 @@ def main():
                     continue
             except Exception:
                 pass
-        slug = symbol.replace(" ", "-")
+        slug = TINDEX_SLUG_OVERRIDES.get(symbol, symbol.replace(" ", "-"))
         encoded = urllib.parse.quote(slug, safe="")
         url = f"{BASE}/{encoded}/candles?range=1y&interval=daily"
         headers = {"Referer": f"https://tindex.app/en/stocks/{encoded}/chart/"}
