@@ -25,6 +25,7 @@ DATA = ROOT / "data"
 WATCHLIST_FILE = ROOT / "watchlist.json"
 STATUS_FILE = DATA / "collector-status.json"
 ALERT_STATE_FILE = DATA / "alert-state.json"
+JOURNAL_FILE = DATA / "journal.json"
 PORT = int(os.environ.get("PORT", "8000"))
 REFRESH_SECONDS = max(60, int(os.environ.get("REFRESH_SECONDS", "180")))
 INTRADAY_ENABLED = os.environ.get("INTRADAY_ENABLED", "1") == "1"
@@ -190,6 +191,10 @@ class Handler(SimpleHTTPRequestHandler):
             payload = read_json(WATCHLIST_FILE, {"symbols": []})
             self._json(payload)
             return
+        if path == "/api/journal":
+            payload = read_json(JOURNAL_FILE, {"version": 1, "signals": [], "trades": []})
+            self._json(payload)
+            return
         if path == "/api/status":
             with _status_lock:
                 snapshot = dict(_status)
@@ -201,6 +206,25 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/journal":
+            if self.headers.get("Content-Length") is None:
+                self._json({"error": "content length required"}, 411)
+                return
+            try:
+                length = int(self.headers["Content-Length"])
+                if length < 2 or length > 2_000_000:
+                    raise ValueError("invalid journal payload size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict) or not isinstance(payload.get("signals"), list) or not isinstance(payload.get("trades"), list):
+                    raise ValueError("journal must contain signals and trades arrays")
+                if len(payload["signals"]) > 10000 or len(payload["trades"]) > 10000:
+                    raise ValueError("journal record limit exceeded")
+                clean = {"version": 1, "signals": payload["signals"], "trades": payload["trades"], "updatedAt": now_iso()}
+                write_json_atomic(JOURNAL_FILE, clean)
+                self._json({"ok": True, "signals": len(clean["signals"]), "trades": len(clean["trades"])})
+            except Exception as exc:
+                self._json({"error": str(exc)}, 400)
+            return
         if path != "/api/watchlist":
             self._json({"error": "not found"}, 404)
             return
