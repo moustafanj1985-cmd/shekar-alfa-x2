@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Local web server and scheduled market collector for Shekar Alfa X2.
+
+Run: python collector.py
+Open: http://localhost:8000
+The market collector reuses scripts/publish_agah_snapshot.py and never overwrites
+a valid market snapshot when an upstream request fails.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+WATCHLIST_FILE = ROOT / "watchlist.json"
+STATUS_FILE = DATA / "collector-status.json"
+ALERT_STATE_FILE = DATA / "alert-state.json"
+PORT = int(os.environ.get("PORT", "8000"))
+REFRESH_SECONDS = max(60, int(os.environ.get("REFRESH_SECONDS", "180")))
+MAX_WATCHLIST = 40
+_refresh_lock = threading.Lock()
+_status_lock = threading.Lock()
+_status = {"running": False, "lastStarted": None, "lastFinished": None, "lastResult": None, "lastError": None}
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return default
+
+def write_json_atomic(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(path)
+
+def normalize_symbol(value: str) -> str:
+    return "".join(str(value or "").strip().replace("ي", "ی").replace("ك", "ک").split())
+
+def send_telegram(text: str) -> tuple[bool, str]:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id or os.environ.get("TELEGRAM_ENABLED", "0") != "1":
+        return False, "Telegram disabled or credentials missing"
+    payload = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode("utf-8")
+    request = Request(
+        "https://api.telegram.org/bot" + token + "/sendMessage",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("ok"):
+            return True, "sent"
+        return False, str(result.get("description") or "Telegram API error")
+    except Exception as exc:
+        return False, str(exc)[:240]
+
+def evaluate_new_x2_signals() -> None:
+    """Notify only when a symbol newly reaches the confirmed X2 threshold."""
+    market_file = DATA / "market.json"
+    data = read_json(market_file, {})
+    market = data.get("market") or []
+    screener = data.get("screener") or []
+    if not market or not screener:
+        return
+    screener_by_isin = {str(row.get("InstrumentIsin")): row for row in screener if row.get("InstrumentIsin")}
+    sector_pe = data.get("sectorAveragePe") or {}
+    confirmations = data.get("confirmationDays") or {}
+    technical = data.get("technicalStats") or {}
+    qualifying = {}
+    for item in market:
+        isin = str(item.get("instrumentIsin") or "")
+        row = screener_by_isin.get(isin) or {}
+        try:
+            pe = float(row.get("PToE"))
+            sector = str(row.get("SectorCode") or "")
+            avg_pe = float(sector_pe.get(sector))
+            value = float(row.get("TradeCapital"))
+            avg_value = float((data.get("detailStats") or {}).get(isin, {}).get("capitalAvg30Days"))
+            flow = float(row.get("MaximumCashFlow"))
+            power = float(row.get("CustomerPowerByFormula"))
+            volume_ratio = float(row.get("SuspiciousValue"))
+            days = int(confirmations.get(isin, 0))
+        except (TypeError, ValueError):
+            continue
+        if not (0 < pe < 12 and avg_pe > pe and value > avg_value > 0 and
+                flow > 0 and power >= 1.5 and volume_ratio >= 2 and days >= 2):
+            continue
+        tech = technical.get(isin) or {}
+        name = str(row.get("Symbol") or item.get("symbol") or isin)
+        kind = "تأیید نهایی X2" if tech.get("finalPass") is True else "تأیید بنیادی X2 (۲ از ۳ روز)"
+        qualifying[isin] = {
+            "symbol": name,
+            "kind": kind,
+            "price": item.get("lastPrice"),
+            "flow": flow,
+            "power": power,
+            "pe": pe,
+            "score": tech.get("score"),
+        }
+    previous = read_json(ALERT_STATE_FILE, {"active": []})
+    previous_ids = set(previous.get("active") or [])
+    current_ids = set(qualifying)
+    new_ids = sorted(current_ids - previous_ids)
+    # Update state before sending to avoid repeated messages if Telegram is unavailable.
+    write_json_atomic(ALERT_STATE_FILE, {"active": sorted(current_ids), "updatedAt": now_iso()})
+    if not new_ids:
+        return
+    lines = ["🎯 شکار آلفا X2 — سیگنال جدید"]
+    for isin in new_ids[:15]:
+        item = qualifying[isin]
+        lines.append(
+            item["symbol"] + " | " + item["kind"] +
+            " | P/E " + str(round(item["pe"], 2)) +
+            " | قدرت خریدار " + str(round(item["power"], 2)) +
+            " | پول حقیقی " + format(item["flow"], ",.0f") + " ریال" +
+            (" | امتیاز تکنیکال " + str(item["score"]) if item["score"] is not None else "")
+        )
+    if len(new_ids) > 15:
+        lines.append("و " + str(len(new_ids) - 15) + " نماد دیگر")
+    ok, message = send_telegram("\n".join(lines))
+    if not ok and message != "Telegram disabled or credentials missing":
+        print("TELEGRAM_SEND_ERROR:", message)
+
+def refresh_market_loop() -> None:
+    while True:
+        if _refresh_lock.acquire(blocking=False):
+            started = now_iso()
+            with _status_lock:
+                _status.update({"running": True, "lastStarted": started, "lastError": None})
+            try:
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts" / "publish_agah_snapshot.py")],
+                    cwd=ROOT, capture_output=True, text=True, timeout=240,
+                    env=os.environ.copy(),
+                )
+                if result.returncode != 0:
+                    raise RuntimeError((result.stderr or result.stdout or "collector failed")[-1800:])
+                summary = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "OK"
+                with _status_lock:
+                    _status.update({"running": False, "lastFinished": now_iso(), "lastResult": summary, "lastError": None})
+                evaluate_new_x2_signals()
+            except Exception as exc:
+                with _status_lock:
+                    _status.update({"running": False, "lastFinished": now_iso(), "lastError": str(exc)[:1800]})
+                print("MARKET_REFRESH_ERROR:", str(exc)[:1800], file=sys.stderr)
+            finally:
+                _refresh_lock.release()
+        time.sleep(REFRESH_SECONDS)
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def _json(self, value, status=200):
+        body = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/api/watchlist":
+            payload = read_json(WATCHLIST_FILE, {"symbols": []})
+            self._json(payload)
+            return
+        if path == "/api/status":
+            with _status_lock:
+                snapshot = dict(_status)
+            self._json(snapshot)
+            return
+        if path == "/":
+            self.path = "/index.html"
+        return super().do_GET()
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path != "/api/watchlist":
+            self._json({"error": "not found"}, 404)
+            return
+        if self.headers.get("Content-Length") is None:
+            self._json({"error": "content length required"}, 411)
+            return
+        try:
+            length = int(self.headers["Content-Length"])
+            if length < 2 or length > 10000:
+                raise ValueError("invalid payload size")
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            symbols = payload.get("symbols") if isinstance(payload, dict) else None
+            if not isinstance(symbols, list):
+                raise ValueError("symbols must be a list")
+            cleaned = []
+            for item in symbols:
+                symbol = normalize_symbol(item)
+                if symbol and symbol not in cleaned:
+                    cleaned.append(symbol)
+            if len(cleaned) > MAX_WATCHLIST:
+                raise ValueError("حداکثر ۴۰ نماد مجاز است")
+            write_json_atomic(WATCHLIST_FILE, {"symbols": cleaned, "updatedAt": now_iso()})
+            self._json({"ok": True, "symbols": cleaned})
+        except Exception as exc:
+            self._json({"error": str(exc)}, 400)
+
+    def log_message(self, fmt, *args):
+        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+
+def main():
+    DATA.mkdir(exist_ok=True)
+    if not WATCHLIST_FILE.exists():
+        write_json_atomic(WATCHLIST_FILE, {"symbols": [], "updatedAt": now_iso()})
+    thread = threading.Thread(target=refresh_market_loop, name="market-refresh", daemon=True)
+    thread.start()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print("Shekar Alfa X2 local server: http://localhost:%d" % PORT)
+    print("Market refresh interval: %d seconds" % REFRESH_SECONDS)
+    print("Telegram: %s" % ("enabled" if os.environ.get("TELEGRAM_ENABLED") == "1" else "disabled"))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping server...")
+    finally:
+        server.server_close()
+
+if __name__ == "__main__":
+    main()
