@@ -884,6 +884,20 @@ def main():
 
     if not isinstance(market, list) or len(market) < 500:
         sample = market[:2] if isinstance(market, list) else str(market)[:800]
+        previous = {}
+        try:
+            if OUT.exists():
+                old_snapshot = json.loads(OUT.read_text(encoding="utf-8"))
+                previous = {
+                    "exists": True,
+                    "marketDate": old_snapshot.get("marketDate"),
+                    "fetchedAtUtc": old_snapshot.get("fetchedAtUtc"),
+                    "marketCount": len(old_snapshot.get("market") or []),
+                }
+            else:
+                previous = {"exists": False}
+        except Exception as exc:
+            previous = {"exists": True, "metadataReadError": type(exc).__name__}
         print(
             "MARKET_VALIDATION_FAILED "
             f"type={type(market).__name__} "
@@ -892,8 +906,10 @@ def main():
             f"sample={str(sample)[:1000]!r}",
             flush=True,
         )
+        print("PREVIOUS_MARKET_SNAPSHOT_PRESERVED:", json.dumps(previous, ensure_ascii=False), flush=True)
         raise RuntimeError(
-            f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market).__name__}"
+            f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market).__name__}; "
+            "previous data/market.json was not modified"
         )
     if not isinstance(summary, dict) or not isinstance(catalog, list):
         raise RuntimeError("Unexpected summary or catalog schema")
@@ -1336,7 +1352,9 @@ def main():
     if not isinstance(output.get("market"), list) or len(output["market"]) < 500 or not output.get("fetchedAtUtc"):
         raise RuntimeError("Refusing to publish an invalid market snapshot")
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temp_output = OUT.with_suffix(OUT.suffix + ".tmp")
+    temp_output.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temp_output.replace(OUT)
     write_progress("complete", 100, len(output["market"]), len(output["market"]), "market.json با موفقیت و با داده معتبر بروزرسانی شد")
     print(json.dumps({
         "ok": True,
