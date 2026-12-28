@@ -362,7 +362,8 @@ def main():
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
         "candles": candles_by_isin,
-        "technicalStats": technical_stats,\n        "supportResistance": {isin: support_resistance(cs) for isin, cs in candles_by_isin.items()},
+        "technicalStats": technical_stats,
+        "supportResistance": {isin: support_resistance(cs) for isin, cs in candles_by_isin.items()},
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -374,7 +375,8 @@ def main():
         "screenerCount": output["screenerCount"],
         "preliminaryCandidateCount": len(prelim),
         "detailStatsCount": len(detail_stats),
-        "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),\n        "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
+        "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
+        "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
         "technicalUnavailable": {k:v.get("reason") for k,v in technical_stats.items() if not v.get("available")},
         "screenerFirst": screener[0] if screener else {},
         "screenerFieldCounts": {field: sum(1 for row in screener if row.get(field) is not None) for field in sorted(screen_fields)},
