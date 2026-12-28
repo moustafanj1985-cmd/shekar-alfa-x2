@@ -886,13 +886,12 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     if(serverEnabled&&fresh.length){
      const names=fresh.slice(-6).map(a=>a.symbol+' ('+a.kind+')');
      const msg='سیگنال جدید X2: '+names.join('، ');
-     status.textContent=msg;
      if('Notification'in window&&Notification.permission==='granted'){
       try{new Notification('شکار آلفا X2',{body:msg});}catch(e){}
      }
     }
    }
-   status.textContent=(serverEnabled?'پایش سروری روشن است؛ ':'پایش سروری خاموش است؛ ')+alerts.length.toLocaleString('fa-IR')+' هشدار ثبت‌شده';
+   status.textContent=(fresh&&fresh.length?'هشدار جدید: '+fresh.slice(-6).map(a=>a.symbol).join('، ')+' · ':'')+(serverEnabled?'پایش سروری روشن است؛ ':'پایش سروری خاموش است؛ ')+alerts.length.toLocaleString('fa-IR')+' هشدار ثبت‌شده';
   }catch(e){serverEnabled=false;paint();status.textContent='پایش سروری در دسترس نیست؛ فقط در اجرای محلی collector.py فعال می‌شود.';}
  }
  button.addEventListener('click',async()=>{
