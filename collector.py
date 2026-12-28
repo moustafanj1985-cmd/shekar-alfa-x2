@@ -17,7 +17,8 @@ import time
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
+import re
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -216,9 +217,76 @@ def refresh_market_loop() -> None:
                 _refresh_lock.release()
         time.sleep(REFRESH_SECONDS)
 
+def is_local_host_header(host_header: str | None) -> bool:
+    """Reject DNS-rebinding and non-loopback Host headers."""
+    if not host_header:
+        return False
+    try:
+        parsed = urlsplit("//" + host_header.strip())
+        return (
+            parsed.username is None and parsed.password is None
+            and parsed.hostname in {"localhost", "127.0.0.1"}
+            and parsed.port == PORT
+            and not parsed.path and not parsed.query and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
+def is_local_origin(origin: str | None) -> bool:
+    """Allow browser writes only from this exact local origin."""
+    if not origin:
+        return False
+    try:
+        parsed = urlsplit(origin)
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in {"localhost", "127.0.0.1"}
+            and parsed.port == PORT
+            and parsed.path in {"", "/"}
+            and not parsed.query and not parsed.fragment
+            and parsed.username is None and parsed.password is None
+        )
+    except ValueError:
+        return False
+
+
+def is_public_static_path(path: str) -> bool:
+    """Only serve app assets and public market data, never local runtime files."""
+    return path in {
+        "/", "/index.html", "/data/market.json", "/data/candles-status.json"
+    } or bool(re.fullmatch(r"/data/candles/[A-Za-z0-9_-]+\\.json", path))
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.tsetmc.com https://raw.githubusercontent.com; form-action 'self'; frame-src 'none'; frame-ancestors 'none'")
+        super().end_headers()
+
+    def _check_request(self, write=False):
+        if not is_local_host_header(self.headers.get("Host")):
+            self._json({"error": "host not allowed"}, 403)
+            return False
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if fetch_site == "cross-site":
+            self._json({"error": "cross-site request blocked"}, 403)
+            return False
+        origin = self.headers.get("Origin")
+        if origin and not is_local_origin(origin):
+            self._json({"error": "origin not allowed"}, 403)
+            return False
+        if write and not is_local_origin(origin):
+            self._json({"error": "same-origin required"}, 403)
+            return False
+        return True
 
     def _json(self, value, status=200):
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -230,6 +298,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._check_request(write=False):
+            return
         path = urlparse(self.path).path
         if path == "/api/watchlist":
             payload = read_json(WATCHLIST_FILE, {"symbols": []})
@@ -260,9 +330,21 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/":
             self.path = "/index.html"
-        return super().do_GET()
+            return super().do_GET()
+        if is_public_static_path(path):
+            return super().do_GET()
+        self._json({"error": "not found"}, 404)
+
+    def do_HEAD(self):
+        self._json({"error": "method not allowed"}, 405)
 
     def do_POST(self):
+        if not self._check_request(write=True):
+            return
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._json({"error": "application/json required"}, 415)
+            return
         path = urlparse(self.path).path
         if path == "/api/monitoring":
             try:
@@ -333,6 +415,7 @@ def main():
     thread = threading.Thread(target=refresh_market_loop, name="market-refresh", daemon=True)
     thread.start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server.daemon_threads = True
     print("Shekar Alfa X2 local server: http://localhost:%d" % PORT)
     print("Market refresh interval: %d seconds" % REFRESH_SECONDS)
     print("Daily OHLC target: 65 valid trading candles where source coverage permits")
