@@ -1,6 +1,11 @@
 name: Publish Agah market snapshot
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/publish_agah_snapshot.py"
+      - ".github/workflows/publish-agah-market.yml"
   schedule:
     - cron: "*/5 * * * *"
 permissions:
