@@ -24,7 +24,7 @@ jobs:
           import json, time
           from curl_cffi import requests
           data=json.load(open("data/market.json",encoding="utf-8"))
-          isins=list((data.get("candles") or {}).keys())[:11]
+          isins=list((data.get("candles") or {}).keys())[:1]
           s=requests.Session(impersonate="chrome")
           base="https://bv.emofid.com/gateway"
           headers={
@@ -39,7 +39,7 @@ jobs:
           for isin in isins:
             params={"symbol":isin,"resolution":"1D","from_time":now-365*86400,"to_time":now,"adjusted":"true"}
             try:
-              r=s.get(base+"/quotes/history",params=params,headers=headers,timeout=18)
+              r=s.get(base+"/quotes/history",params=params,headers=headers,timeout=10)
               print("TEST",isin,"HTTP",r.status_code,"BYTES",len(r.content))
               j=r.json() if r.status_code==200 else {}
               count=min(len(j.get(k) or []) for k in ("t","o","h","l","c","v")) if j.get("s")=="ok" else 0
