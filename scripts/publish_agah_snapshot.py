@@ -267,6 +267,147 @@ def technical_analysis(candles, relative_volume=None):
         "technicalPass": technical_pass, "finalPass": final_pass,
     }
 
+SECTOR_INDEX_MAP = {
+    "01": "tse-sector-agriculture",
+    "13": "tse-sector-metal-ore-mining",
+    "23": "tse-sector-petroleum-products",
+    "25": "tse-sector-rubber-and-plastic",
+    "27": "tse-sector-base-metals",
+    "28": "tse-sector-fabricated-metal-products",
+    "29": "tse-sector-machinery-and-equipment",
+    "31": "tse-sector-electrical-machinery",
+    "34": "tse-sector-automotive-and-parts",
+    "38": "tse-sector-sugar",
+    "39": "tse-sector-industrial-conglomerates",
+    "40": "tse-sector-utilities",
+    "42": "tse-sector-food-and-beverage",
+    "43": "tse-sector-pharmaceuticals",
+    "44": "tse-sector-chemicals",
+    "49": "tse-sector-other-non-metallic-minerals",
+    "53": "tse-sector-cement-lime-gypsum",
+    "54": "tse-sector-other-non-metallic-minerals",
+    "56": "tse-sector-investment-companies",
+    "57": "tse-sector-banks",
+    "58": "tse-sector-other-financial-intermediation",
+    "60": "tse-sector-transport-and-logistics",
+    "61": "tse-sector-transport-and-logistics",
+    "64": "tse-sector-transport-and-logistics",
+    "66": "tse-sector-insurance-and-pension",
+    "67": "tse-sector-financial-auxiliary-services",
+    "68": "tse-sector-etf",
+    "70": "tse-sector-real-estate-development",
+    "72": "tse-sector-computer-services",
+    "77": "tse-sector-other-financial-intermediation",
+}
+
+
+def index_technical(history):
+    points = [float(x) for x in (history or {}).get("points", [])
+              if isinstance(x, (int, float)) and float(x) > 0]
+    if len(points) < 50:
+        return {"available": False, "reason": "کمتر از ۵۰ نقطه تاریخچه شاخص"}
+    current = (history or {}).get("current") or {}
+    updated = current.get("updated_at")
+    age_days = None
+    if updated:
+        try:
+            stamp = datetime.fromisoformat(str(updated).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            age_days = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds() / 86400
+        except Exception:
+            pass
+    if age_days is not None and age_days > 5:
+        return {"available": False, "reason": "تاریخچه شاخص بیش از ۵ روز به‌روز نشده", "ageDays": round(age_days, 1)}
+    last = points[-1]
+    sma20 = sum(points[-20:]) / 20
+    sma50 = sum(points[-50:]) / 50
+    change5 = (last / points[-6] - 1) * 100 if len(points) >= 6 and points[-6] else None
+    change20 = (last / points[-21] - 1) * 100 if len(points) >= 21 and points[-21] else None
+    return {
+        "available": True, "count": len(points), "last": last,
+        "sma20": sma20, "sma50": sma50,
+        "change5dPct": change5, "change20dPct": change20,
+        "trendPass": last > sma20 and sma20 > sma50,
+        "updatedAt": updated, "source": (history or {}).get("source", "Tindex"),
+    }
+
+
+def build_market_context(indices):
+    histories = (indices or {}).get("marketIndices") or {}
+    stats = {slug: index_technical(data) for slug, data in histories.items()}
+    keys = ["TEDPIX", "TEDPIX-EQUAL-WEIGHT", "IFB-INDEX"]
+    available = [stats[k] for k in keys if k in stats and stats[k].get("available")]
+    bullish = sum(1 for x in available if x.get("trendPass") and (x.get("change5dPct") or 0) > 0)
+    regime = "bullish" if bullish >= 2 else ("neutral" if bullish == 1 else "bearish")
+    return {
+        "available": len(available) >= 2,
+        "availableIndices": len(available),
+        "bullishIndices": bullish,
+        "regime": regime if len(available) >= 2 else "insufficient-data",
+        "pass": len(available) >= 2 and bullish >= 2,
+        "indices": stats,
+        "source": "Tindex index history",
+    }
+
+
+def build_sector_context(market, screener, indices):
+    by_isin = {str(x.get("InstrumentIsin")): x for x in screener if x.get("InstrumentIsin")}
+    peers = {}
+    for row in market:
+        isin = str(row.get("instrumentIsin") or "")
+        sr = by_isin.get(isin) or {}
+        code = str(sr.get("SectorCode") or "").strip()
+        if not code:
+            continue
+        group = peers.setdefault(code, {"returns": [], "positive": 0, "netFlow": 0.0, "count": 0})
+        change = row.get("lastPriceChangePercent")
+        flow = row.get("maximumCashFlow")
+        if isinstance(change, (int, float)):
+            group["returns"].append(float(change))
+            group["count"] += 1
+            if change > 0:
+                group["positive"] += 1
+        if isinstance(flow, (int, float)):
+            group["netFlow"] += float(flow)
+
+    peer_stats = {}
+    for code, item in peers.items():
+        n = item["count"]
+        avg = sum(item["returns"]) / n if n else None
+        breadth = item["positive"] * 100 / n if n else None
+        peer_stats[code] = {
+            "memberCount": n, "averageChangePct": avg,
+            "positiveBreadthPct": breadth, "netFlow": item["netFlow"],
+            "peerPass": bool(n >= 3 and avg is not None and avg > 0 and breadth is not None and breadth >= 55 and item["netFlow"] > 0),
+        }
+
+    histories = (indices or {}).get("sectorIndices") or {}
+    index_stats = {slug: index_technical(data) for slug, data in histories.items()}
+    return by_isin, peer_stats, index_stats
+
+
+def get_industry_context(isin, screener_by_isin, peer_stats, sector_index_stats):
+    row = screener_by_isin.get(str(isin)) or {}
+    code = str(row.get("SectorCode") or "").strip()
+    slug = SECTOR_INDEX_MAP.get(code)
+    index = sector_index_stats.get(slug) if slug else None
+    peer = peer_stats.get(code) if code else None
+    if index and index.get("available"):
+        passed = bool(index.get("trendPass") and (index.get("change5dPct") or 0) > 0)
+        source = "Tindex sector index"
+        label = index.get("source") or slug
+    else:
+        passed = bool(peer and peer.get("peerPass"))
+        source = "Agah peer breadth"
+        label = "گروه هم‌صنعت " + code if code else "صنعت نامشخص"
+    return {
+        "available": bool(index and index.get("available") or peer),
+        "sectorCode": code or None, "indexSlug": slug,
+        "pass": passed, "source": source, "label": label,
+        "index": index, "peer": peer,
+    }
+
 def main():
     session = requests.Session(impersonate="chrome")
     market = get_json(session, "market", URLS["market"])
