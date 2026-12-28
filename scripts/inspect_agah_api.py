@@ -7,6 +7,8 @@ URLS = {
     "market": "https://research.agah.com/backend/market/instrumentInfo",
     "catalog": "https://research.agah.com/backend/stock/all",
     "summary": "https://research.agah.com/backend/landing/baseInfo",
+    "screener_meta": "https://research.agah.com/backend/stockScreener/baseInfo",
+    "screener_data": "https://research.agah.com/backend/stockScreener/data",
 }
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
@@ -33,7 +35,14 @@ for name, url in URLS.items():
         sample = data
     else:
         count, keys, markets, sample = 0, [], {}, {}
+    extra = {}
+    if name == "screener_meta" and isinstance(data, dict):
+        extra["column_map"] = {str(c.get("id")): c.get("name") for c in data.get("columns", [])[:120]}
+    if name == "screener_data" and isinstance(data, list):
+        extra["first_rows_raw"] = data[:3]
+        extra["first_row_keys"] = list(data[0].keys()) if data and isinstance(data[0], dict) else []
     out["checks"][name] = {
+        **extra,
         "http": r.status_code,
         "bytes": len(r.content),
         "content_type": r.headers.get("content-type"),
