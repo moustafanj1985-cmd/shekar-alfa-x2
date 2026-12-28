@@ -53,6 +53,60 @@ def get_json(session, name, url, params=None):
     return data
 
 
+
+def fetch_tsetmc_sector_names(session, screener_rows):
+    """Resolve numeric Agah SectorCode values to official TSETMC Persian sector names."""
+    from urllib.parse import quote
+
+    output_path = Path("data/market.json")
+    known = {}
+    try:
+        if output_path.exists():
+            previous = json.loads(output_path.read_text(encoding="utf-8"))
+            known = {str(k).strip(): str(v).strip() for k, v in (previous.get("sectorNames") or {}).items() if k and v}
+    except Exception:
+        known = {}
+
+    representatives = {}
+    for row in screener_rows:
+        code = str(row.get("SectorCode") or "").strip()
+        symbol = str(row.get("Symbol") or "").strip()
+        isin = str(row.get("InstrumentIsin") or "").strip()
+        if code and symbol and isin and code not in known:
+            representatives.setdefault(code, (symbol, isin))
+
+    base = "https://cdn.tsetmc.com/api"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+        "Accept": "application/json,text/plain,*/*",
+        "Referer": "https://www.tsetmc.com/",
+        "Origin": "https://www.tsetmc.com",
+    }
+    for code, (symbol, isin) in representatives.items():
+        try:
+            search_url = base + "/Instrument/GetInstrumentSearch/" + quote(symbol, safe="")
+            response = session.get(search_url, headers=headers, timeout=7)
+            response.raise_for_status()
+            matches = (response.json() or {}).get("instrumentSearch") or []
+            exact = [x for x in matches if str(x.get("cIsin") or "").strip().upper() == isin.upper()]
+            if not exact:
+                exact = [x for x in matches if str(x.get("lVal18AFC") or "").strip() == symbol]
+            if not exact or not exact[0].get("insCode"):
+                continue
+            identity_url = base + "/Instrument/GetInstrumentIdentity/" + str(exact[0]["insCode"])
+            identity_response = session.get(identity_url, headers=headers, timeout=7)
+            identity_response.raise_for_status()
+            identity = (identity_response.json() or {}).get("instrumentIdentity") or {}
+            sector = identity.get("sector") or {}
+            returned_code = str(sector.get("cSecVal") or "").strip()
+            name = str(sector.get("lSecVal") or "").strip()
+            if name and (not returned_code or returned_code == code):
+                known[code] = name
+        except Exception as exc:
+            print("SECTOR_NAME_LOOKUP_ERROR", code, symbol, str(exc)[:160])
+    return known
+
+
 def get_tsetmc_candles(session, symbol, isin, limit=120):
     """Fetch daily OHLCV from TSETMC CDN, matching the search result to the Agah ISIN."""
     from urllib.parse import quote
@@ -1182,7 +1236,7 @@ def main():
         "counts": confirmation_days,
     }
 
-    output = {
+    sector_names = fetch_tsetmc_sector_names(session, screener)\n\n    output = {
         "source": "Agah public market API + Tindex chart proxy (TSETMC daily OHLC)",
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
