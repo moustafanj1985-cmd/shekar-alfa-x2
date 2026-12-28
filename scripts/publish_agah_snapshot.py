@@ -161,62 +161,88 @@ def get_tindex_candles(session, symbol, market_date, limit=260):
 
 
 
-def get_tindex_intraday_candles(session, symbol, interval):
-    """Fetch genuine intraday OHLC bars; reject daily fallback or malformed timestamps."""
-    from urllib.parse import quote
+def normalize_ticker(value):
+    return str(value or "").strip().replace("ي", "ی").replace("ك", "ک").replace(" ", "")
 
-    slug = TINDEX_SLUG_OVERRIDES.get(str(symbol), str(symbol).replace(" ", "-"))
-    encoded = quote(slug, safe="")
-    url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1d&interval={interval}"
-    headers = {
-        "Accept": "application/json",
-        "Origin": "https://tindex.app",
-        "Referer": f"https://tindex.app/en/stocks/{encoded}/chart/",
-    }
-    response = session.get(url, headers=headers, timeout=5)
+
+def get_tsetmc_inscode(session, symbol, expected_isin=None):
+    """Resolve the exact TSETMC InsCode from the public instrument search endpoint."""
+    from urllib.parse import quote
+    query = quote(str(symbol), safe="")
+    url = f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/{query}"
+    response = session.get(url, headers={
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36",
+        "Referer": "https://old.tsetmc.com/",
+    }, timeout=8)
     response.raise_for_status()
-    payload = response.json()
-    if not payload.get("success"):
-        raise RuntimeError(payload.get("message") or "Intraday candles unavailable")
-    data = payload.get("data") or {}
-    actual_interval = str(data.get("interval") or data.get("timeframe") or "").lower()
-    if actual_interval != interval.lower():
-        raise RuntimeError(f"Provider did not confirm {interval}; returned interval={actual_interval or 'unknown'}")
-    ts = data.get("t") or []
-    arrays = [data.get(k) or [] for k in ("o", "h", "l", "c")]
-    n = min([len(ts)] + [len(a) for a in arrays]) if ts else 0
-    if n < 5:
-        raise RuntimeError(f"Only {n} intraday bars")
-    stamps = [int(ts[0])]
-    for delta in ts[1:n]:
-        stamps.append(stamps[-1] + int(delta))
-    sample = abs(stamps[0])
-    if sample >= 10**12:
-        scale = 1000.0
-    elif sample >= 10**9:
-        scale = 1.0
-    elif sample >= 10**7:
-        scale = 60.0
-    else:
-        raise RuntimeError("Provider returned daily-style timestamps, not intraday timestamps")
+    rows = response.json().get("instrumentSearch") or []
+    exact = [r for r in rows if normalize_ticker(r.get("lVal18AFC")) == normalize_ticker(symbol)]
+    if expected_isin:
+        exact = [r for r in exact if str(r.get("cIsin") or "").upper() == str(expected_isin).upper()] or exact
+    codes = {str(r.get("insCode")) for r in exact if str(r.get("insCode") or "").isdigit()}
+    if len(codes) != 1:
+        raise RuntimeError(f"Exact TSETMC InsCode not resolved for {symbol}; matches={len(codes)}")
+    return codes.pop()
+
+
+def get_tsetmc_intraday_candles(session, symbol, isin, market_date):
+    """Aggregate official TSETMC trade ticks into 45m, 15m and 5m OHLC bars."""
+    ins_code = get_tsetmc_inscode(session, symbol, isin)
+    date_key = str(market_date).replace("-", "")
+    url = f"https://cdn.tsetmc.com/api/Trade/GetTradeHistory/{ins_code}/{date_key}/false"
+    response = session.get(url, headers={
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36",
+        "Referer": "https://old.tsetmc.com/",
+    }, timeout=12)
+    response.raise_for_status()
+    ticks = response.json().get("tradeHistory") or []
+    active = []
+    for tick in ticks:
+        try:
+            if tick.get("canceled") in (True, 1, "1", "true", "True"):
+                continue
+            raw_time = int(tick.get("hEven") or 0)
+            hh, mm, ss = raw_time // 10000, (raw_time // 100) % 100, raw_time % 100
+            if hh < 8 or hh > 13 or mm > 59 or ss > 59:
+                continue
+            price = float(tick.get("pTran") or 0)
+            volume = int(float(tick.get("qTitTran") or 0))
+            if price <= 0 or volume <= 0:
+                continue
+            active.append((hh * 60 + mm, ss, int(tick.get("nTran") or 0), price, volume))
+        except (TypeError, ValueError):
+            continue
+    if not active:
+        raise RuntimeError("TSETMC tick history is empty; current-day ticks may publish after end-of-day processing")
+    active.sort(key=lambda x: (x[0], x[1], x[2]))
+    frames = {}
     from datetime import timezone, timedelta
     iran_tz = timezone(timedelta(hours=3, minutes=30))
-    partial = data.get("partial") or []
-    partial_flags = (partial if len(partial) == n and all(isinstance(v, bool) for v in partial)
-                     else [False] * n)
-    candles = []
-    for i in range(n):
-        op, hi, lo, close = (float(a[i]) for a in arrays)
-        if min(op, hi, lo, close) <= 0 or lo > min(op, close) or hi < max(op, close) or lo > hi:
-            continue
-        dt = datetime.fromtimestamp(stamps[i] / scale, tz=timezone.utc).astimezone(iran_tz)
-        candles.append({
-            "time": dt.isoformat(), "open": op, "high": hi, "low": lo, "close": close,
-            "volume": None, "partial": bool(partial_flags[i]),
-        })
-    if len(candles) < 5:
-        raise RuntimeError("Fewer than five valid intraday OHLC bars")
-    return candles
+    for interval, minutes in (("45m", 45), ("15m", 15), ("5m", 5)):
+        grouped = {}
+        for minute, second, trade_no, price, volume in active:
+            bucket = (minute // minutes) * minutes
+            key = bucket
+            if key not in grouped:
+                grouped[key] = {"open": price, "high": price, "low": price, "close": price,
+                                "volume": volume, "tradeCount": 1}
+            else:
+                bar = grouped[key]
+                bar["high"] = max(bar["high"], price)
+                bar["low"] = min(bar["low"], price)
+                bar["close"] = price
+                bar["volume"] += volume
+                bar["tradeCount"] += 1
+        bars = []
+        for bucket, values in sorted(grouped.items()):
+            hh, mm = divmod(bucket, 60)
+            stamp = datetime.fromisoformat(str(market_date)).replace(
+                hour=hh, minute=mm, second=0, tzinfo=iran_tz)
+            bars.append({"time": stamp.isoformat(), **values, "partial": False})
+        frames[interval] = bars
+    return ins_code, len(active), frames
 
 
 def analyze_intraday(candles, interval):
@@ -748,18 +774,22 @@ def main():
         isin = row.get("instrumentIsin")
         symbol = row.get("symbol") or isin
         frames = {}
-        for interval in ("45m", "15m", "5m"):
-            intraday_attempted += 1
-            try:
-                bars = get_tindex_intraday_candles(session, symbol, interval)
+        try:
+            ins_code, tick_count, aggregated = get_tsetmc_intraday_candles(session, symbol, isin, market_date)
+            for interval in ("45m", "15m", "5m"):
+                intraday_attempted += 1
+                bars = aggregated.get(interval) or []
                 frames[interval] = analyze_intraday(bars, interval)
                 frames[interval]["candles"] = bars
-                intraday_supported += 1
-            except Exception as exc:
+                frames[interval]["tickCount"] = tick_count
+                intraday_supported += int(bool(frames[interval].get("available")))
+        except Exception as exc:
+            for interval in ("45m", "15m", "5m"):
                 frames[interval] = {"available": False, "pass": False,
                                     "reason": str(exc)[:180], "candleCount": 0}
         intraday_candles[isin] = {
-            "symbol": symbol, "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("finalPass")),
+            "symbol": symbol, "insCode": ins_code if "ins_code" in locals() else None,
+            "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("finalPass")),
             "timeframes": frames,
         }
 
@@ -844,7 +874,7 @@ def main():
             "intervalRequests": intraday_attempted,
             "intervalsAvailable": intraday_supported,
             "intervals": ["45m", "15m", "5m"],
-            "source": "Tindex stock chart OHLC; exact interval must be provider-confirmed",
+            "source": "TSETMC trade ticks aggregated into 45m/15m/5m OHLC",
         },
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
