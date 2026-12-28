@@ -47,7 +47,7 @@ button{white-space:normal}
 <h1>🎯 شکار سرخطی X2</h1>
 <div class="muted">غربالگر بازار با دریافت خودکار داده‌های عمومی آگاه؛ بدون اتصال به حساب معاملاتی</div>
 <section class="card">
-<div class="row"><button id="alarmToggle" type="button" class="secondary">🔕 هشدار مرورگر: خاموش</button><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div>
+<div class="row"><button id="alarmToggle" type="button" class="secondary">🔕 هشدار مرورگر: خاموش</button><button id="monitorToggle" type="button">▶️ پایش هوشمند: خاموش</button><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div><div class="notice" id="collectorProgress" style="margin-top:9px">وضعیت دریافت محلی: در انتظار اتصال به collector.py</div><div class="muted" id="monitorStatus">پایش هوشمند فقط در اجرای محلی collector.py فعال می‌شود.</div>
 <p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از مسیر عمومی تیندکس دریافت می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. به‌روزرسانی خودکار برنامه‌ریزی‌شده است و تیک‌به‌تیک نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
 </section>
 <section class="card" id="watchlistCard">
@@ -846,4 +846,71 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  $('journalImport').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const v=JSON.parse(await file.text());if(!Array.isArray(v.signals)||!Array.isArray(v.trades))throw Error('ساختار فایل معتبر نیست');if(!confirm('اطلاعات فعلی با فایل پشتیبان جایگزین شود؟'))return;journal={version:1,signals:v.signals,trades:v.trades};await persist();render();}catch(err){$('journalStatus').textContent='بازیابی انجام نشد: '+err.message;}e.target.value='';});
  load();
 })();
-</script></body></html>
+</script><script>
+(function(){
+ 'use strict';
+ const $=id=>document.getElementById(id);
+ const button=$('monitorToggle'),progress=$('collectorProgress'),status=$('monitorStatus');
+ if(!button||!progress||!status)return;
+ let serverEnabled=false,seenAlerts=null,lastAlertAt=0;
+ function paint(){button.textContent=serverEnabled?'⏸️ توقف پایش هوشمند':'▶️ پایش هوشمند: خاموش';button.classList.toggle('active',serverEnabled);}
+ async function pollStatus(){
+  try{
+   const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error('API unavailable');
+   const s=await r.json();
+   if(s.running){
+    const pct=Number(s.progress||0);
+    progress.textContent=(s.message||'در حال دریافت داده')+' · '+pct+'٪'+(s.completed!=null&&s.total!=null?' · '+s.completed+' از '+s.total:'');
+    progress.className='notice warn';
+   }else if(s.snapshotValid&&s.lastError===null&&s.stage==='complete'){
+    const c=s.dailyHistoryCoverage||{};
+    progress.textContent='market.json معتبر است · '+Number(s.marketCount||0).toLocaleString('fa-IR')+' نماد · تاریخ '+(s.marketDate||'—')+' · تاریخچه ۶۵ جلسه: '+Number(c.symbolsWith65Sessions||0).toLocaleString('fa-IR')+' نماد کامل از '+Number(c.symbolsChecked||0).toLocaleString('fa-IR')+' نماد بررسی‌شده';
+    progress.className='notice ok';
+   }else if(s.lastError){
+    progress.textContent='خطای دریافت: '+s.lastError;
+    progress.className='notice bad';
+   }else{
+    progress.textContent=s.message||'در انتظار اولین snapshot معتبر';
+   }
+  }catch(e){progress.textContent='سرور محلی فعال نیست؛ برای وضعیت دریافت و پایش سروری، python collector.py را اجرا کن.';progress.className='notice warn';}
+ }
+ async function pollMonitoring(){
+  try{
+   const r=await fetch('/api/monitoring',{cache:'no-store'});if(!r.ok)throw Error('API unavailable');
+   const data=await r.json();serverEnabled=!!data.enabled;paint();
+   const alerts=Array.isArray(data.alerts)?data.alerts:[];
+   if(seenAlerts===null){seenAlerts=new Set(alerts.map(a=>a.id));}
+   else{
+    const fresh=alerts.filter(a=>a.id&&!seenAlerts.has(a.id));
+    for(const a of alerts)if(a.id)seenAlerts.add(a.id);
+    if(serverEnabled&&fresh.length){
+     const names=fresh.slice(-6).map(a=>a.symbol+' ('+a.kind+')');
+     const msg='سیگنال جدید X2: '+names.join('، ');
+     status.textContent=msg;
+     if('Notification'in window&&Notification.permission==='granted'){
+      try{new Notification('شکار آلفا X2',{body:msg});}catch(e){}
+     }
+    }
+   }
+   status.textContent=(serverEnabled?'پایش سروری روشن است؛ ':'پایش سروری خاموش است؛ ')+alerts.length.toLocaleString('fa-IR')+' هشدار ثبت‌شده';
+  }catch(e){serverEnabled=false;paint();status.textContent='پایش سروری در دسترس نیست؛ فقط در اجرای محلی collector.py فعال می‌شود.';}
+ }
+ button.addEventListener('click',async()=>{
+  button.disabled=true;
+  try{
+   const next=!serverEnabled;
+   if(next&&'Notification'in window&&Notification.permission==='default'){
+    try{await Notification.requestPermission();}catch(e){}
+   }
+   const r=await fetch('/api/monitoring',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:next})});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const v=await r.json();serverEnabled=!!v.enabled;paint();
+   status.textContent=serverEnabled?'پایش هوشمند روی سرور محلی فعال شد؛ بررسی در هر چرخه دریافت بازار انجام می‌شود.':'پایش هوشمند متوقف شد.';
+  }catch(e){status.textContent='برای فعال‌سازی پایش هوشمند، برنامه را با python collector.py و آدرس http://localhost:8000 اجرا کن.';}
+  finally{button.disabled=false;}
+ });
+ pollStatus();pollMonitoring();
+ setInterval(pollStatus,5000);setInterval(pollMonitoring,10000);
+})();
+</script>
+</body></html>
