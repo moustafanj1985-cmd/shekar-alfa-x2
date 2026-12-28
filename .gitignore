@@ -1,8 +1,17 @@
-# Local secrets and runtime state
+# Local credentials and configuration
 .env
+.env.*
 config.local.json
-data/alert-state.json
+
+# Personal runtime data — never publish to the repository
+watchlist.json
+data/journal.json
+data/monitoring.json
+data/monitoring-alerts.json
 data/collector-status.json
+data/intraday-cache/
+data/*.tmp
+
+# Generated runtime/cache files
 __pycache__/
 *.py[cod]
-data/intraday-cache/
