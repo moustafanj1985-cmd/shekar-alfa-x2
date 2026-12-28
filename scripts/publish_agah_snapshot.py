@@ -593,7 +593,7 @@ def main():
     screen_fields = {
         "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "SectorCode", "PToE", "Eps", "Roe",
         "IndividualBuyMinusSellPerCapital", "IndividualBuyPerCapita", "IndividualSellPerCapita",
-        "CustomerPowerByFormula", "SuspiciousValue", "MaximumCashFlow", "LastPrice", "TradeQuantity", "TradeCapital",
+        "CustomerPowerByFormula", "SuspiciousValue", "MaximumCashFlow", "LastPrice", "TradeQuantity", "TradeCapital", "TradeCount",
         "ReturnOf30DaysAgo", "ReturnOf365DaysAgo", "LastTradeDateTime",
     }
     screener = [
@@ -684,6 +684,7 @@ def main():
     market_change_today = (summary.get("bourseIndexToday") or {}).get("changePercent")
     screener_by_isin, sector_peer_stats, sector_index_stats = build_sector_context(market, screener, indices_data, market_change_today)
 
+    pullback_overview_fetches = 0
     for row in market:
         isin = row.get("instrumentIsin")
         if not isin:
@@ -762,6 +763,20 @@ def main():
         buyer_power_value = numeric_field(row, "customerPowerByFormula", "CustomerPowerByFormula")
         if buyer_power_value is None:
             buyer_power_value = numeric_field(screen_row, "CustomerPowerByFormula", "customerPowerByFormula")
+        if (tech.get("pullbackSetupPass") and isin not in detail_stats
+                and flow_pass and pullback_overview_fetches < 30):
+            try:
+                time.sleep(0.12)
+                overview = get_json(session, "pullback stock overview " + str(isin),
+                                    BASE + "/stockDetails/overview", {"isin": isin})
+                overview = overview if isinstance(overview, dict) else {}
+                detail_stats[isin] = {
+                    "capitalAvg30Days": (overview.get("capitalAvg") or {}).get("capitalAvg30Days"),
+                    "volumeAvg30Days": (overview.get("volumeAvg") or {}).get("volumeAvg30Days"),
+                }
+                pullback_overview_fetches += 1
+            except Exception as exc:
+                detail_stats[isin] = {"error": str(exc)}
         avg_value = numeric_field(detail_stats.get(isin) or {}, "capitalAvg30Days")
         avg_volume = numeric_field(detail_stats.get(isin) or {}, "volumeAvg30Days")
         traded_value = numeric_field(row, "tradeCapital", "TradeCapital", "qTotCap", "QTotCap")
@@ -771,6 +786,8 @@ def main():
         if traded_volume is None:
             traded_volume = numeric_field(screen_row, "TradeQuantity", "tradeQuantity")
         trade_count = numeric_field(row, "tradeCount", "TradeCount", "zTotTran", "ZTotTran")
+        if trade_count is None:
+            trade_count = numeric_field(screen_row, "TradeCount", "tradeCount")
         flow_pass = bool(flow_value is not None and flow_value > 0
                          and buyer_power_value is not None and buyer_power_value >= 1.5)
         liquidity_pass = bool(
