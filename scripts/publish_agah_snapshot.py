@@ -400,7 +400,7 @@ def build_market_context(indices):
     }
 
 
-def build_sector_context(market, screener, indices):
+def build_sector_context(market, screener, indices, market_change_today=None):
     by_isin = {str(x.get("InstrumentIsin")): x for x in screener if x.get("InstrumentIsin")}
     peers = {}
     for row in market:
@@ -428,7 +428,7 @@ def build_sector_context(market, screener, indices):
         peer_stats[code] = {
             "memberCount": n, "averageChangePct": avg,
             "positiveBreadthPct": breadth, "netFlow": item["netFlow"],
-            "peerPass": bool(n >= 3 and avg is not None and avg > 0 and breadth is not None and breadth >= 55 and item["netFlow"] > 0),
+            "peerPass": bool(n >= 3 and avg is not None and avg > 0 and (market_change_today is None or avg > market_change_today) and breadth is not None and breadth >= 55 and item["netFlow"] > 0),
         }
 
     histories = (indices or {}).get("sectorIndices") or {}
@@ -436,14 +436,17 @@ def build_sector_context(market, screener, indices):
     return by_isin, peer_stats, index_stats
 
 
-def get_industry_context(isin, screener_by_isin, peer_stats, sector_index_stats):
+def get_industry_context(isin, screener_by_isin, peer_stats, sector_index_stats, market_context=None):
     row = screener_by_isin.get(str(isin)) or {}
     code = str(row.get("SectorCode") or "").strip()
     slug = SECTOR_INDEX_MAP.get(code)
     index = sector_index_stats.get(slug) if slug else None
     peer = peer_stats.get(code) if code else None
+    market_index = ((market_context or {}).get("indices") or {}).get("TEDPIX") or {}
+    market_5d = market_index.get("change5dPct")
+    relative_strength = ((index or {}).get("change5dPct") - market_5d) if index and index.get("available") and market_5d is not None and index.get("change5dPct") is not None else None
     if index and index.get("available"):
-        passed = bool(index.get("trendPass") and (index.get("change5dPct") or 0) > 0)
+        passed = bool(index.get("trendPass") and ((relative_strength > 0) if relative_strength is not None else (index.get("change5dPct") or 0) > 0))
         source = "Tindex sector index"
         label = slug
     else:
@@ -454,6 +457,7 @@ def get_industry_context(isin, screener_by_isin, peer_stats, sector_index_stats)
         "available": bool((index and index.get("available")) or (peer and peer.get("memberCount", 0) >= 3)),
         "sectorCode": code or None, "indexSlug": slug,
         "pass": passed, "source": source, "label": label,
+        "relativeStrength5dPct": relative_strength,
         "index": index, "peer": peer,
     }
 
@@ -564,7 +568,8 @@ def main():
     if indices_data.get("marketDate") != market_date:
         indices_data = {}
     market_context = build_market_context(indices_data)
-    screener_by_isin, sector_peer_stats, sector_index_stats = build_sector_context(market, screener, indices_data)
+    market_change_today = (summary.get("bourseIndexToday") or {}).get("changePercent")
+    screener_by_isin, sector_peer_stats, sector_index_stats = build_sector_context(market, screener, indices_data, market_change_today)
 
     for row in market:
         isin = row.get("instrumentIsin")
@@ -581,7 +586,7 @@ def main():
                 candles = []
         candles_by_isin[isin] = candles
         tech = technical_analysis(candles, row.get("suspiciousValue"))
-        industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats)
+        industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats, market_context)
         tech["baseFinalPass"] = bool(tech.get("finalPass"))
         tech["marketContext"] = {
             "regime": market_context.get("regime"),
