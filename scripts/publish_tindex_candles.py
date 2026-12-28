@@ -133,19 +133,32 @@ def main():
                     wait = int(response.headers.get("Retry-After") or (2 ** (attempt + 1)))
                     time.sleep(min(wait, 20))
                     continue
+                if response.status_code in (400, 404, 410):
+                    last_error = f"HTTP {response.status_code}: symbol/history not found"
+                    break
+                if response.status_code >= 500:
+                    last_error = f"HTTP {response.status_code}: upstream server error"
+                    if attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+                    continue
                 response.raise_for_status()
                 result = response.json()
                 if not result.get("success"):
-                    raise RuntimeError(result.get("message") or "Tindex returned success=false")
+                    last_error = str(result.get("message") or "Tindex returned success=false")[:180]
+                    break
                 candles = decode_candles(result)
                 if len(candles) < 20:
-                    raise RuntimeError(f"Only {len(candles)} complete OHLC bars")
+                    last_error = f"Only {len(candles)} complete OHLC bars"
+                    break
                 last_error = None
                 break
-            except Exception as exc:
+            except (requests.Timeout, requests.ConnectionError) as exc:
                 last_error = f"{type(exc).__name__}: {str(exc)[:180]}"
                 if attempt < 2:
                     time.sleep(1.5 * (attempt + 1))
+            except Exception as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+                break
 
         if last_error is None:
             record = {
