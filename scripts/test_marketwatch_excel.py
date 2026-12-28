@@ -16,6 +16,11 @@ URLS = [
     ("legacy_http_excel", "http://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"),
     ("cdn_marketwatch", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0"),
     ("cdn_client_types", "https://cdn.tsetmc.com/api/ClientType/GetClientTypeAll"),
+    ("cdn_ir_instrument_search", "https://cdn.tsetmc.ir/api/Instrument/GetInstrumentSearch/%D9%81%D8%B2%D8%B1"),
+    ("cdn_com_instrument_search", "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/%D9%81%D8%B2%D8%B1"),
+    ("webgw_cash_marketwatch", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa"),
+    ("tsetmc_ir_home", "https://www.tsetmc.ir/"),
+    ("brsapi_marketwatch", "https://BrsApi.ir/Api/Tsetmc/AllSymbols.php?key=demo"),
 ]
 
 def inspect_response(name, url, response):
@@ -79,7 +84,7 @@ def main():
     for name, url in URLS:
         print(f"\n--- Testing {name} ---")
         try:
-            response = session.get(url, headers=HEADERS, timeout=(12, 35))
+            response = session.get(url, headers=HEADERS, timeout=(10, 25))
             print("HTTP:", response.status_code, "| bytes:", len(response.content),
                   "| type:", response.headers.get("Content-Type"))
             item = inspect_response(name, url, response)
