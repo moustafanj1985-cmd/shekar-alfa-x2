@@ -23,8 +23,8 @@ HEADERS = {
 }
 OUT = Path("data/market.json")
 
-def get_json(session, name, url):
-    response = session.get(url, headers=HEADERS, timeout=30)
+def get_json(session, name, url, params=None):
+    response = session.get(url, headers=HEADERS, params=params, timeout=30)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict) or payload.get("isSuccess") is not True:
@@ -51,9 +51,9 @@ def main():
 
     column_names = {str(c["id"]): c["name"] for c in screener_meta["columns"] if "id" in c and "name" in c}
     screen_fields = {
-        "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "PToE", "Eps", "Roe",
+        "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "SectorCode", "PToE", "Eps", "Roe",
         "IndividualBuyMinusSellPerCapital", "IndividualBuyPerCapita", "IndividualSellPerCapita",
-        "CustomerPowerByFormula", "SuspiciousValue", "LastPrice", "TradeQuantity", "TradeCapital",
+        "CustomerPowerByFormula", "SuspiciousValue", "MaximumCashFlow", "LastPrice", "TradeQuantity", "TradeCapital",
         "ReturnOf30DaysAgo", "ReturnOf365DaysAgo",
     }
     screener = [
@@ -68,6 +68,46 @@ def main():
             key = str(row.get("marketName") or "نامشخص")
             counts[key] = counts.get(key, 0) + 1
 
+    # Fetch 30-day traded-value averages only for preliminary X2 candidates.
+    sector_pes = {}
+    for row in screener:
+        sector = row.get("SectorCode")
+        pe = row.get("PToE")
+        if sector and isinstance(pe, (int, float)) and pe > 0:
+            sector_pes.setdefault(str(sector), []).append(float(pe))
+    sector_medians = {}
+    for sector, values in sector_pes.items():
+        values.sort()
+        sector_medians[sector] = values[(len(values) - 1) // 2]
+
+    prelim = [
+        row for row in screener
+        if isinstance(row.get("PToE"), (int, float))
+        and 0 < row["PToE"] < 12
+        and row.get("SectorCode") is not None
+        and row["PToE"] < sector_medians.get(str(row["SectorCode"]), float("inf"))
+        and (row.get("MaximumCashFlow") or 0) > 0
+        and (row.get("CustomerPowerByFormula") or 0) >= 1.5
+        and (row.get("SuspiciousValue") or 0) >= 2
+    ]
+    detail_stats = {}
+    import time
+    for row in prelim:
+        isin = row.get("InstrumentIsin")
+        if not isin:
+            continue
+        try:
+            time.sleep(0.2)
+            overview = get_json(session, "stock overview " + str(isin),
+                                BASE + "/stockDetails/overview", {"isin": isin})
+            overview = overview if isinstance(overview, dict) else {}
+            detail_stats[isin] = {
+                "capitalAvg30Days": (overview.get("capitalAvg") or {}).get("capitalAvg30Days"),
+                "volumeAvg30Days": (overview.get("volumeAvg") or {}).get("volumeAvg30Days"),
+            }
+        except Exception as exc:
+            detail_stats[isin] = {"error": str(exc)}
+
     output = {
         "source": "Agah public market API",
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -79,6 +119,8 @@ def main():
         "summary": summary,
         "screenerColumns": screener_meta["columns"],
         "screener": screener,
+        "sectorMedianPe": sector_medians,
+        "detailStats": detail_stats,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -88,6 +130,8 @@ def main():
         "marketCount": output["marketCount"],
         "catalogCount": output["catalogCount"],
         "screenerCount": output["screenerCount"],
+        "preliminaryCandidateCount": len(prelim),
+        "detailStatsCount": len(detail_stats),
         "marketDistribution": counts,
         "bytes": OUT.stat().st_size,
     }, ensure_ascii=False))
