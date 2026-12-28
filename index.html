@@ -287,6 +287,11 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  const dailyDate=String(x.candles?.at(-1)?.time||'').slice(0,10);
  if(!dailyDate){if(!quiet)renderIntradayReadout(x);return}
  historySessions=Math.max(1,Math.min(30,Number(historySessions)||20));
+ const backendFrames=x.intraday?.timeframes;
+ if(!force&&Number(x.intraday?.historySessions||0)>=historySessions&&backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k])){
+  if(!quiet)renderIntradayReadout(x);
+  return;
+ }
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions,now=Date.now();
  if(force)delete intradayCache[cacheKey];
  const cached=intradayCache[cacheKey];
