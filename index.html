@@ -53,10 +53,15 @@ function normalize(raw,screener,sectorAveragePe,detailStats,confirmationDays,tec
 function pct(x){if(x.pct!==null&&x.pct!==undefined)return x.pct;const base=x.yesterday||x.close;if(x.price===null||!base)return null;return (x.price-base)*100/base}
 function emptyReportMessage(f){
  if(f==='strict'){
-  const pre=instruments.filter(x=>x.volume>0&&x.value>0&&x.pe!==null&&x.pe>0&&x.pe<12&&x.industryAveragePe!==null&&x.pe<x.industryAveragePe&&x.suspicious>=2&&x.avgValue!==null&&x.value>x.avgValue&&x.netFlow>0&&x.buyerPower>=1.5).length;
-  const confirmed=instruments.filter(x=>x.confirmDays>=2).length;
-  const technical=instruments.filter(x=>x.technical?.available&&x.technical.technicalScreenPass).length;const finalTechnical=instruments.filter(x=>x.technical?.available&&x.technical.finalPass).length;const marketPass=instruments.filter(x=>x.technical?.marketPass).length;const industryPass=instruments.filter(x=>x.technical?.industryPass).length;
-  return '<tr><td colspan="14">هنوز نماد نهایی تأیید نشده است. پیش‌نامزدهای روزانه: '+fmt(pre)+' | تأیید ۲ از ۳ روز (غیرفعال): '+fmt(confirmed)+' نماد | تأیید تکنیکال: '+fmt(technical)+' نماد. فهرست پیش‌نامزدها را از گزینه «پیش‌نامزدهای روزانه X2» ببین.</td></tr>';
+  const x2=instruments.filter(isX2Candidate);
+  const score=x2.filter(x=>x.technical?.available&&x.technical.score>=75).length;
+  const technical=x2.filter(x=>x.technical?.technicalScreenPass).length;
+  const trigger=x2.filter(x=>x.technical?.entryTrigger).length;
+  const weekly=x2.filter(x=>x.technical?.weeklyTrendPass).length;
+  const market=x2.filter(x=>x.technical?.marketPass).length;
+  const industry=x2.filter(x=>x.technical?.industryPass).length;
+  const final=x2.filter(x=>x.technical?.finalPass).length;
+  return '<tr><td colspan="14">هنوز نامزد نهایی X2 نداریم. پیش‌نامزد بنیادی: '+fmt(x2.length)+' | امتیاز حداقل ۷۵: '+fmt(score)+' | غربال تکنیکال با کندل تازه: '+fmt(technical)+' | تریگر ورود: '+fmt(trigger)+' | روند هفتگی: '+fmt(weekly)+' | بازار مساعد: '+fmt(market)+' | صنعت/هم‌صنعت مساعد: '+fmt(industry)+' | تأیید نهایی: '+fmt(final)+'. برای دیدن علت رد هر نماد، فیلتر «پیش‌نامزدهای روزانه X2» را انتخاب کن.</td></tr>';
  }
  if(f==='technical')return '<tr><td colspan="14">داده کندلی کامل OHLC کافی برای محاسبه امتیاز تکنیکال دریافت نشده است؛ بدون حداقل ۵۰ کندل، امتیاز صادر نمی‌شود.</td></tr>';
  return '<tr><td colspan="14">موردی مطابق فیلتر پیدا نشد.</td></tr>';
