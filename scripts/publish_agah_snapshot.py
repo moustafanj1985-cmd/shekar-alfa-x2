@@ -94,18 +94,13 @@ def get_tsetmc_candles(session, symbol, isin, limit=120):
         close = number(record, "pClosing", "closingPrice", "close", "pDrCotVal")
         volume = number(record, "qTotTran5J", "tradeVolume", "volume", "zTotTran")
         value = number(record, "qTotCap", "tradeValue", "value")
-        if close is None:
+        # Support/resistance requires genuine OHLC. Reject incomplete bars;
+        # never manufacture open/high/low from the close.
+        if None in (op, hi, lo, close) or lo > min(op, close) or hi < max(op, close) or lo > hi:
             continue
-        # Some chart payloads expose only close/volume; preserve a valid close-only bar
-        # rather than inventing OHLC values. The UI/analysis will mark unavailable ranges.
         candles.append({
-            "time": day_text,
-            "open": op if op is not None else close,
-            "high": hi if hi is not None else close,
-            "low": lo if lo is not None else close,
-            "close": close,
-            "volume": volume,
-            "value": value,
+            "time": day_text, "open": op, "high": hi, "low": lo,
+            "close": close, "volume": volume, "value": value,
         })
 
     candles.sort(key=lambda x: x["time"])
@@ -120,6 +115,56 @@ def ema(values, period):
     for value in values[period:]:
         out = value * alpha + out * (1 - alpha)
     return out
+
+
+def support_resistance(candles, max_levels=3):
+    """Find clustered pivot zones from complete daily OHLC candles only."""
+    bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
+                                      for k in ("open", "high", "low", "close"))
+            and c["low"] <= min(c["open"], c["close"]) <= max(c["open"], c["close"]) <= c["high"]]
+    if len(bars) < 20:
+        return {"available": False, "reason": "کمتر از ۲۰ کندل کامل OHLC"}
+
+    recent = bars[-80:]
+    last = float(recent[-1]["close"])
+    pivots = []
+    # Two candles on either side confirm a local swing point.
+    for i in range(2, len(recent) - 2):
+        window = recent[i-2:i+3]
+        hi = float(recent[i]["high"])
+        lo = float(recent[i]["low"])
+        if hi >= max(float(x["high"]) for j, x in enumerate(window) if j != 2):
+            pivots.append((hi, "resistance", i))
+        if lo <= min(float(x["low"]) for j, x in enumerate(window) if j != 2):
+            pivots.append((lo, "support", i))
+
+    def cluster(kind):
+        values = sorted([(p, i) for p, k, i in pivots if k == kind], key=lambda x: x[0])
+        groups = []
+        for price, idx in values:
+            if not groups or abs(price - groups[-1]["mean"]) / groups[-1]["mean"] > 0.012:
+                groups.append({"prices": [price], "indices": [idx], "mean": price})
+            else:
+                g = groups[-1]
+                g["prices"].append(price)
+                g["indices"].append(idx)
+                g["mean"] = sum(g["prices"]) / len(g["prices"])
+        result = []
+        for g in groups:
+            level = sum(g["prices"]) / len(g["prices"])
+            if kind == "support" and level < last:
+                result.append({"price": round(level, 2), "touches": len(g["prices"]),
+                               "distancePct": round((last-level)*100/last, 2),
+                               "strength": min(100, 35 + 15*len(g["prices"]) + max(g["indices"])*0.25)})
+            elif kind == "resistance" and level > last:
+                result.append({"price": round(level, 2), "touches": len(g["prices"]),
+                               "distancePct": round((level-last)*100/last, 2),
+                               "strength": min(100, 35 + 15*len(g["prices"]) + max(g["indices"])*0.25)})
+        result.sort(key=lambda x: x["distancePct"])
+        return result[:max_levels]
+
+    return {"available": True, "lastClose": last, "lookback": len(recent),
+            "supports": cluster("support"), "resistances": cluster("resistance")}
 
 
 def technical_analysis(candles):
@@ -317,7 +362,7 @@ def main():
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
         "candles": candles_by_isin,
-        "technicalStats": technical_stats,
+        "technicalStats": technical_stats,\n        "supportResistance": {isin: support_resistance(cs) for isin, cs in candles_by_isin.items()},
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -329,7 +374,7 @@ def main():
         "screenerCount": output["screenerCount"],
         "preliminaryCandidateCount": len(prelim),
         "detailStatsCount": len(detail_stats),
-        "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
+        "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),\n        "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
         "technicalUnavailable": {k:v.get("reason") for k,v in technical_stats.items() if not v.get("available")},
         "screenerFirst": screener[0] if screener else {},
         "screenerFieldCounts": {field: sum(1 for row in screener if row.get(field) is not None) for field in sorted(screen_fields)},
