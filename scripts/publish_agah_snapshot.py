@@ -732,7 +732,7 @@ def main():
     for row in market:
         isin = row.get("instrumentIsin")
         tech = technical_stats.get(isin) or {}
-        if (tech.get("available") and tech.get("baseTechnicalPass") and tech.get("entryTrigger")
+        if (tech.get("available") and tech.get("finalPass") and tech.get("entryTrigger")
                 and tech.get("candleFresh") and tech.get("tradable")):
             daily_qualified.append((float(tech.get("score") or 0), row))
     daily_qualified.sort(key=lambda item: item[0], reverse=True)
@@ -759,7 +759,7 @@ def main():
                 frames[interval] = {"available": False, "pass": False,
                                     "reason": str(exc)[:180], "candleCount": 0}
         intraday_candles[isin] = {
-            "symbol": symbol, "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("baseTechnicalPass")),
+            "symbol": symbol, "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("finalPass")),
             "timeframes": frames,
         }
 
