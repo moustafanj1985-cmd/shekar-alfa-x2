@@ -78,10 +78,10 @@ assert.deepStrictEqual(scoped.map(x=>x.id), ['SYM-A'],
 assert.deepStrictEqual([controls.query.value,controls.industryFilter.value,controls.symbolFilter.value],
   ['alpha','IND-A','SYM-A'], 'scenario 3: selected controls must remain unchanged');
 
-const emptyFn = new Function('intradayState','esc','fmt','instruments',
+const emptyFn = new Function('intradayState','esc','fmt','instruments','intradayReportSummary',
   extractFunction('emptyReportMessage') + '; return emptyReportMessage("intraday");');
 const emptyRow = emptyFn({lastReport:{totalMarket:743,technicalOpportunities:10,intradayChecked:10,
-  passed45m:2,passed15m:1,passedBoth:0,incompleteOrError:3}}, x => x, String, []);
+  passed45m:2,passed15m:1,passedBoth:0,incompleteOrError:3}}, x => x, String, [], intradayReportSummary);
 assert(emptyRow.includes('هیچ نمادی تأیید نشد'), 'scenario 3: exact zero-confirmation message missing');
 
 const summary = intradayReportSummary({totalMarket:743,technicalOpportunities:10,intradayChecked:10,
