@@ -167,11 +167,11 @@ def support_resistance(candles, max_levels=3):
             "supports": cluster("support"), "resistances": cluster("resistance")}
 
 
-def technical_analysis(candles):
+def technical_analysis(candles, relative_volume=None):
     # Score-based daily setup: trend, structure, momentum, volume and candle quality.
     bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
                                      for k in ("open", "high", "low", "close"))
-            and isinstance(c.get("volume"), (int, float))]
+            and c["low"] <= min(c["open"], c["close"]) <= max(c["open"], c["close"]) <= c["high"]]
     if len(bars) < 50:
         return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLCV لازم است"}
     closes = [float(c["close"]) for c in bars]
@@ -181,8 +181,9 @@ def technical_analysis(candles):
     sma20 = sum(closes[-20:]) / 20
     sma50 = sum(closes[-50:]) / 50
     sma20_prev = sum(closes[-21:-1]) / 20
-    vol_avg20 = sum(vols[-21:-1]) / 20
-    relvol = vols[-1] / vol_avg20 if vol_avg20 > 0 else None
+    vol_avg20 = sum(vols[-21:-1]) / 20 if len(vols) >= 21 else None
+    relvol = (vols[-1] / vol_avg20 if vol_avg20 and vol_avg20 > 0 else
+              float(relative_volume) if isinstance(relative_volume, (int, float)) and relative_volume > 0 else None)
 
     changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
     gains = [max(x, 0) for x in changes]
@@ -252,7 +253,8 @@ def technical_analysis(candles):
         "available": True, "candleCount": len(bars), "lastClose": last,
         "sma20": sma20, "sma50": sma50, "rsi14": rsi,
         "macd": macd_line, "macdSignal": signal, "high20Previous": high20,
-        "volumeAvg20": vol_avg20, "relativeVolume20": relvol,
+        "volumeAvg20": vol_avg20, "relativeVolume20": relvol if vol_avg20 is not None else None,
+        "relativeVolume30": relvol,
         "closeLocation": close_location, "bullishCandle": bullish_candle, "adx14": adx,
         "breakout20": breakout, "breakoutConfirmed": breakout_confirmed,
         "pullbackRebound": rebound, "entryTrigger": entry_trigger,
@@ -337,21 +339,32 @@ def main():
         except Exception as exc:
             detail_stats[isin] = {"error": str(exc)}
 
-    # OHLC history is fetched only for preliminary candidates to limit upstream load.
+    # Load the daily OHLC cache populated by the separate Tindex history workflow.
     candles_by_isin = {}
     technical_stats = {}
-    for row in prelim:
-        isin = row.get("InstrumentIsin")
+    support_resistance_by_isin = {}
+    candle_status = {}
+    status_path = Path("data/candles-status.json")
+    if status_path.exists():
+        try:
+            candle_status = json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            candle_status = {}
+    for row in market:
+        isin = row.get("instrumentIsin")
         if not isin:
             continue
-        try:
-            time.sleep(0.35)
-            candles = get_tsetmc_candles(session, row.get("Symbol"), isin)
-            candles_by_isin[isin] = candles
-            technical_stats[isin] = technical_analysis(candles)
-        except Exception as exc:
-            candles_by_isin[isin] = []
-            technical_stats[isin] = {"available": False, "reason": str(exc)[:240]}
+        candle_path = Path("data/candles") / (str(isin) + ".json")
+        candles = []
+        if candle_path.exists():
+            try:
+                payload = json.loads(candle_path.read_text(encoding="utf-8"))
+                candles = payload.get("candles") or []
+            except Exception:
+                candles = []
+        candles_by_isin[isin] = candles
+        technical_stats[isin] = technical_analysis(candles, row.get("suspiciousValue"))
+        support_resistance_by_isin[isin] = support_resistance(candles)
 
     fetched_at = datetime.now(timezone.utc).isoformat()
     trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
@@ -402,7 +415,7 @@ def main():
             confirmation_days[isin] = confirmation_days.get(isin, 0) + 1
 
     output = {
-        "source": "Agah public market API + TSETMC CDN daily chart",
+        "source": "Agah public market API + Tindex chart proxy (TSETMC daily OHLC)",
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
         "dailyHistoryDates": [d.get("date") for d in days],
@@ -417,9 +430,16 @@ def main():
         "screener": screener,
         "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
-        "candles": candles_by_isin,
+        "candles": {},
+        "candleCoverage": {
+            "marketSymbols": len(market),
+            "symbolsWith50PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 50),
+            "symbolsWith20PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 20),
+            "snapshotDate": candle_status.get("marketDate"),
+            "source": candle_status.get("source", "Tindex/TSETMC"),
+        },
         "technicalStats": technical_stats,
-        "supportResistance": {isin: support_resistance(cs) for isin, cs in candles_by_isin.items()},
+        "supportResistance": support_resistance_by_isin,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -432,6 +452,7 @@ def main():
         "preliminaryCandidateCount": len(prelim),
         "detailStatsCount": len(detail_stats),
         "technicalHistoryCount": sum(1 for v in technical_stats.values() if v.get("available")),
+        "candleCoverage": output["candleCoverage"],
         "supportResistanceCount": sum(1 for v in output.get("supportResistance", {}).values() if v.get("available")),
         "technicalUnavailable": {k:v.get("reason") for k,v in technical_stats.items() if not v.get("available")},
         "screenerFirst": screener[0] if screener else {},
