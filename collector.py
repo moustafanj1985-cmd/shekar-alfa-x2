@@ -73,6 +73,10 @@ def send_telegram(text: str) -> tuple[bool, str]:
 
 def evaluate_new_x2_signals() -> None:
     """Notify only when a symbol newly reaches the confirmed X2 threshold."""
+    if (os.environ.get("TELEGRAM_ENABLED", "0") != "1" or
+            not os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or
+            not os.environ.get("TELEGRAM_CHAT_ID", "").strip()):
+        return
     market_file = DATA / "market.json"
     data = read_json(market_file, {})
     market = data.get("market") or []
