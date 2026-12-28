@@ -129,6 +129,27 @@ function technicalRejectReasons(x){
  if(t.adx14===null||t.adx14===undefined||t.adx14<18)reasons.push('قدرت روند ADX کمتر از ۱۸ است یا داده ندارد');
  return reasons.length?reasons:['شرط سخت‌گیرانه تکنیکال کامل نشده؛ جزئیات داده را بررسی کن'];
 }
+function entryStageChecks(x){
+ const t=x.technical||{},known=v=>v===true?'pass':v===false?'fail':'unknown';
+ const rows=[];
+ rows.push({label:'داده و تازگی کندل روزانه',state:!t.available?'unknown':known(t.candleFresh),detail:!t.available?(t.reason||'داده تکنیکال موجود نیست'):t.candleFresh?'کندل روزانه تازه است':'کندل روز جاری تازه نیست'});
+ rows.push({label:'مجاز بودن نماد',state:!t.available?'unknown':known(t.tradable),detail:!t.available?'در انتظار داده':t.tradable?'نماد مجاز است':'نماد در وضعیت فعلی مجاز به معامله نیست'});
+ rows.push({label:'روند قیمت و میانگین‌ها',state:!t.available?'unknown':known(!!(t.aboveSma20&&t.bullishMa)),detail:!t.available?'در انتظار داده':(t.aboveSma20&&t.bullishMa)?'قیمت بالای MA20 و MA20 بالای MA50 است':'شرط قیمت بالای MA20 و MA20 بالای MA50 کامل نیست'});
+ rows.push({label:'امتیاز تکنیکال حداقل ۷۰',state:!t.available||t.score==null?'unknown':known(t.score>=70),detail:t.score==null?'امتیاز در دسترس نیست':'امتیاز فعلی '+fmt(t.score)+' از ۱۰۰'});
+ rows.push({label:'MACD',state:!t.available||!t.macdState||t.macdState==='unavailable'?'unknown':known(t.macdState!=='negative_falling'),detail:t.macdState==='negative_falling'?'MACD منفی و رو به تضعیف است':(!t.macdState||t.macdState==='unavailable')?'وضعیت MACD مشخص نیست':'مانع MACD شناسایی نشده است'});
+ rows.push({label:'RSI در محدوده ۴۵ تا ۷۰',state:t.rsi14==null?'unknown':known(t.rsi14>=45&&t.rsi14<=70),detail:t.rsi14==null?'RSI در دسترس نیست':'RSI فعلی '+Number(t.rsi14).toFixed(1)});
+ rows.push({label:'قدرت روند ADX حداقل ۱۸',state:t.adx14==null?'unknown':known(t.adx14>=18),detail:t.adx14==null?'ADX در دسترس نیست':'ADX فعلی '+Number(t.adx14).toFixed(1)});
+ rows.push({label:'تریگر ورود معتبر',state:known(t.entryTrigger),detail:t.entryTrigger===true?'تریگر ورود ثبت شده':t.entryTrigger===false?'شکست یا پولبک معتبر هنوز ثبت نشده':'وضعیت تریگر در داده موجود نیست'});
+ rows.push({label:'روند هفتگی',state:known(t.weeklyTrendPass),detail:t.weeklyTrendPass===true?'روند هفتگی مساعد است':t.weeklyTrendPass===false?'روند هفتگی تأیید نشده':'داده روند هفتگی موجود نیست'});
+ rows.push({label:'وضعیت شاخص بازار',state:known(t.marketPass),detail:t.marketPass===true?'شرایط بازار مساعد است':t.marketPass===false?'شرایط شاخص بازار مساعد نیست':'داده بازار کافی نیست'});
+ rows.push({label:'تأیید صنعت / هم‌صنعت‌ها',state:known(t.industryPass),detail:t.industryPass===true?'شرایط صنعت مساعد است':t.industryPass===false?'تأیید صنعت برقرار نیست':'داده صنعت کافی نیست'});
+ return rows;
+}
+function renderEntryStageChecks(x){
+ const rows=entryStageChecks(x),icon=s=>s==='pass'?'✓':s==='fail'?'✕':'…';
+ const label=s=>s==='pass'?'تأیید':s==='fail'?'نیازمند اصلاح':'نامشخص';
+ return '<div class="notice" style="margin-top:10px"><b>چک‌لیست مرحله‌ای آمادگی ورود</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px;margin-top:8px">'+rows.map(r=>'<div style="background:#0d1726;border-radius:8px;padding:8px"><b style="color:'+(r.state==='pass'?'#55dda8':r.state==='fail'?'#ff8997':'#ffd16c')+'">'+icon(r.state)+' '+esc(r.label)+' — '+label(r.state)+'</b><div class="muted">'+esc(r.detail)+'</div></div>').join('')+'</div><p class="muted">موارد نامشخص به معنی رد سهم نیستند؛ یعنی داده کافی برای قضاوت وجود ندارد. این چک‌لیست گزارش تشخیصی است و شروط اصلی غربال X2 را تغییر نمی‌دهد.</p></div>';
+}
 function entryPlan(x){
  const t=x.technical||{},sr=x.supportResistance||{},price=num(sr.lastClose)||num(t.lastClose)||num(x.close);
  if(!t.available)return {status:'داده روزانه ناکافی',reason:t.reason||'تاریخچه روزانه معتبر در دسترس نیست'};
@@ -547,6 +568,7 @@ async function drawSelectedChart(){
  const levelRows=(items,label)=>items&&items.length?items.map((v,i)=>'<tr><td>'+label+' '+(i+1)+'</td><td><b>'+fmt(v.price)+'</b></td><td>'+fmt(v.distancePct)+'٪</td><td>'+fmt(v.touches)+'</td><td>'+Math.round(v.strength||0)+'/100</td></tr>').join(''):'';
  $('srReadout').innerHTML=(plan.low?'<div class="notice"><b>برنامه ورود '+esc(x.name)+'</b><br>وضعیت: '+esc(plan.status)+'<br>محدوده ورود پله‌ای: '+fmt(plan.low)+' تا '+fmt(plan.high)+' ریال<br>حد ضرر اولیه: '+fmt(plan.stop)+' ریال<br>مقاومت/هدف اول: '+fmt(plan.target1)+' ریال · هدف دوم: '+fmt(plan.target2)+' ریال<br><small>محاسبه بر اساس حمایت و میانگین ۲۰روزه؛ حدضرر و اهداف با شکست/تثبیت باید بازبینی شوند.</small></div>': '<div class="notice"><b>برنامه ورود:</b> '+esc(plan.status)+' — '+esc(plan.reason||'برای این نماد محدوده ورود معتبر محاسبه نشد.')+'</div>')+(sr.available?'<p class="muted">بر پایه '+fmt(sr.lookback)+' کندل کامل روزانه؛ آخرین قیمت پایانی '+fmt(sr.lastClose)+' ریال. سطوح، ناحیه احتمالی واکنش‌اند و تضمین برگشت نیستند.</p><div class="scroll"><table style="min-width:650px"><thead><tr><th>نوع سطح</th><th>قیمت (ریال)</th><th>فاصله از قیمت</th><th>تعداد برخورد</th><th>قدرت نسبی</th></tr></thead><tbody>'+levelRows(sr.supports,'حمایت')+levelRows(sr.resistances,'مقاومت')+'</tbody></table></div>':'<p class="warn">'+esc(sr.reason||'برای این نماد تاریخچه کامل کافی نیست؛ سطحی تخمین زده نمی‌شود.')+'</p>');
  const t=x.technical||{};
+ $('srReadout').innerHTML+=renderEntryStageChecks(x);
  $('indicatorReadout').innerHTML='<span class="stat">RSI(14)<b>'+fmt(t.rsi14)+'</b></span><span class="stat">MACD<b>'+(t.macd===undefined?'—':Number(t.macd).toFixed(2))+'</b></span><span class="stat">Signal<b>'+(t.macdSignal===undefined?'—':Number(t.macdSignal).toFixed(2))+'</b></span><span class="stat">MA20<b>'+fmt(t.sma20)+'</b></span><span class="stat">MA50<b>'+fmt(t.sma50)+'</b></span><span class="stat">ADX(14)<b>'+fmt(t.adx14)+'</b></span><span class="stat">حجم نسبی ۳۰روزه<b>'+fmt(t.relativeVolume30)+'×</b></span><span class="stat">امتیاز تکنیکال<b>'+fmt(t.score)+'/100</b></span><span class="stat">روند بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">تأیید صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">قدرت نسبی صنعت ۵روزه<b>'+fmt(t.industryContext?.relativeStrength5dPct)+'٪</b></span><span class="stat">شکست سقف ۲۰روزه<b>'+(t.breakout20?'بله':'خیر')+'</b></span>';
  $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | منبع: '+(x.candleSource||'TSETMC از مسیر تیندکس')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست');
  renderIntradayReadout(x);
