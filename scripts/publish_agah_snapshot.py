@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from curl_cffi import requests
 
@@ -54,7 +54,7 @@ def get_mofid_candles(session, isin, days=420, limit=120):
         "https://bv.emofid.com/gateway/quotes/history",
         params={"symbol": isin, "resolution": "1D", "from_time": now-days*86400,
                 "to_time": now, "adjusted": "true"},
-        headers=headers, timeout=30,
+        headers=headers, timeout=10,
     )
     response.raise_for_status()
     payload = response.json()
@@ -63,7 +63,7 @@ def get_mofid_candles(session, isin, days=420, limit=120):
     cols = [payload.get(k) or [] for k in ("t", "o", "h", "l", "c", "v", "val")]
     candles = []
     for t, o, h, lo, c, v, val in zip(*cols):
-        candles.append({"time": datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d"),
+        candles.append({"time": datetime.fromtimestamp(t, timezone(timedelta(hours=3, minutes=30))).strftime("%Y-%m-%d"),
                         "open": o, "high": h, "low": lo, "close": c,
                         "volume": v, "value": val})
     return candles[-limit:]
