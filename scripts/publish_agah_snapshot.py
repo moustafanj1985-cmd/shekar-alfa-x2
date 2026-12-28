@@ -203,6 +203,29 @@ def technical_analysis(candles):
             macd_series.append(a-b)
     signal = ema(macd_series, 9) if len(macd_series) >= 9 else None
 
+    # Wilder ADX(14): trend strength, independent of direction.
+    trs, plus_dms, minus_dms = [], [], []
+    for i in range(1, len(bars)):
+        cur, prev = bars[i], bars[i-1]
+        up = float(cur["high"]) - float(prev["high"])
+        down = float(prev["low"]) - float(cur["low"])
+        plus_dms.append(up if up > down and up > 0 else 0.0)
+        minus_dms.append(down if down > up and down > 0 else 0.0)
+        trs.append(max(float(cur["high"])-float(cur["low"]),
+                       abs(float(cur["high"])-float(prev["close"])),
+                       abs(float(cur["low"])-float(prev["close"]))))
+    tr_s, pdm_s, mdm_s = sum(trs[:14]), sum(plus_dms[:14]), sum(minus_dms[:14])
+    dx_values = []
+    for i in range(14, len(trs)):
+        if i > 14:
+            tr_s = tr_s - tr_s/14 + trs[i]
+            pdm_s = pdm_s - pdm_s/14 + plus_dms[i]
+            mdm_s = mdm_s - mdm_s/14 + minus_dms[i]
+        pdi = 100*pdm_s/tr_s if tr_s else 0
+        mdi = 100*mdm_s/tr_s if tr_s else 0
+        dx_values.append(100*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi else 0)
+    adx = sum(dx_values[-14:])/14 if len(dx_values) >= 14 else None
+
     high20 = max(float(c["high"]) for c in bars[-21:-1])
     low20 = min(float(c["low"]) for c in bars[-21:-1])
     candle_range = float(lastbar["high"]) - float(lastbar["low"])
@@ -214,12 +237,13 @@ def technical_analysis(candles):
     breakout_confirmed = breakout and bullish_candle and relvol is not None and relvol >= 1.5
     entry_trigger = breakout_confirmed or rebound
 
-    trend_points = (15 if last > sma20 else 0) + (10 if sma20 > sma50 else 0) + (5 if sma20 > sma20_prev else 0)
+    trend_points = (12 if last > sma20 else 0) + (8 if sma20 > sma50 else 0) + (5 if sma20 > sma20_prev else 0)
     structure_points = (10 if last > sma50 else 0) + (10 if last > high20 else 0)
     momentum_points = (10 if macd_line is not None and signal is not None and macd_line > signal else 0) + (10 if 50 <= rsi <= 70 else 0)
     volume_points = 15 if relvol is not None and relvol >= 1.5 else (8 if relvol is not None and relvol >= 1.2 else 0)
-    candle_points = 15 if bullish_candle else 0
-    score = trend_points + structure_points + momentum_points + volume_points + candle_points
+    candle_points = 10 if bullish_candle else 0
+    adx_points = 10 if adx is not None and adx >= 20 else 0
+    score = trend_points + structure_points + momentum_points + volume_points + candle_points + adx_points
     trend_ok = last > sma20 and sma20 > sma50
     technical_pass = trend_ok and score >= 60
     final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger
@@ -228,12 +252,12 @@ def technical_analysis(candles):
         "sma20": sma20, "sma50": sma50, "rsi14": rsi,
         "macd": macd_line, "macdSignal": signal, "high20Previous": high20,
         "volumeAvg20": vol_avg20, "relativeVolume20": relvol,
-        "closeLocation": close_location, "bullishCandle": bullish_candle,
+        "closeLocation": close_location, "bullishCandle": bullish_candle, "adx14": adx,
         "breakout20": breakout, "breakoutConfirmed": breakout_confirmed,
         "pullbackRebound": rebound, "entryTrigger": entry_trigger,
         "score": score, "trendPoints": trend_points, "structurePoints": structure_points,
         "momentumPoints": momentum_points, "volumePoints": volume_points,
-        "candlePoints": candle_points,
+        "candlePoints": candle_points, "adxPoints": adx_points,
         "aboveSma20": last > sma20, "aboveSma50": last > sma50,
         "bullishMa": sma20 > sma50,
         "macdBullish": macd_line is not None and signal is not None and macd_line > signal,
