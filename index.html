@@ -193,10 +193,13 @@ async function loadIntradayForSelected(x,requestId){
   const insCode=await resolveTsetmcInsCode(x);
   const dateKey=dailyDate.replace(/-/g,'');
   let ticks=[];
-  try{
-   const latest=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode);
-   ticks=Array.isArray(latest.trade)?latest.trade:[];
-  }catch(e){}
+  const tehranDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  if(tehranDate===dailyDate){
+   try{
+    const latest=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode);
+    ticks=Array.isArray(latest.trade)?latest.trade:[];
+   }catch(e){}
+  }
   try{
    const history=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false');
    const historyTicks=Array.isArray(history.tradeHistory)?history.tradeHistory:[];
