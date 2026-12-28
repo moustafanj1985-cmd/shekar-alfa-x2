@@ -1,199 +1,52 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>شکار سرخطی X2</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;padding:14px;background:#101827;color:#edf3fb;font-family:Tahoma,Arial;line-height:1.8}
-main{max-width:950px;margin:auto}
-h1{font-size:23px}
-.card{background:#19263a;border:1px solid #34445c;border-radius:13px;padding:14px;margin:12px 0}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-label{font-size:12px;color:#bdcce0}
-input{display:block;width:100%;padding:10px;margin-top:4px;background:#0d1726;color:white;border:1px solid #43536b;border-radius:8px}
-button{border:0;border-radius:8px;padding:10px 13px;background:#2677b9;color:white;font-weight:bold;margin:4px;cursor:pointer}
-.del{background:#873b4a}.alt{background:#43536a}
-.notice{background:#42391f;padding:10px;border-radius:8px;font-size:12px}
-table{width:100%;border-collapse:collapse;min-width:750px;font-size:12px}
-td,th{padding:8px;border-bottom:1px solid #34445c;text-align:right}
-.scroll{overflow-x:auto}
-.good{color:#55dda8}.warn{color:#ffd16c}
-small{color:#aabbd0}
-@media(max-width:600px){.grid{grid-template-columns:1fr}}
-</style>
-</head>
-<body>
-<main>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#edf3fb;font:14px Tahoma,Arial;line-height:1.8;padding:12px}main{max-width:1100px;margin:auto}h1{font-size:22px}.card{background:#19263a;border:1px solid #34445c;border-radius:13px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,input,select{font:inherit;border-radius:8px;padding:10px;border:1px solid #43536b}input,select{background:#0d1726;color:white;min-width:0}button{background:#2677b9;color:white;border:0;font-weight:bold;cursor:pointer}button:disabled{opacity:.5}.muted,small{color:#aabbd0}.notice{background:#42391f;padding:10px;border-radius:8px;font-size:12px}.ok{color:#55dda8}.bad{color:#ff8997}.warn{color:#ffd16c}.stat{background:#0d1726;border-radius:9px;padding:10px;flex:1;min-width:120px}.stat b{display:block;font-size:18px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:850px;font-size:12px}td,th{text-align:right;padding:9px;border-bottom:1px solid #34445c;white-space:nowrap}.search{flex:1;min-width:180px}@media(max-width:600px){body{padding:8px}.card{padding:11px}}
+</style></head><body><main>
 <h1>🎯 شکار سرخطی X2</h1>
-<small>غربالگری و آماده‌سازی دستی سفارش برای ایزی‌تریدر مفید</small>
-
-<div class="notice">
-این نسخه به TSETMC یا مفید متصل نیست و سفارش خودکار ارسال نمی‌کند. داده‌ها را دستی وارد کن و پیش از معامله تابلو را بررسی کن.
-</div>
-
+<div class="muted">غربالگر بازار با دریافت مستقیم داده‌های عمومی TSETMC؛ بدون اتصال به حساب معاملاتی</div>
 <section class="card">
-<h3>ثبت نامزد جدید</h3>
-<form id="candidateForm">
-<div class="grid">
-<label>نماد<input id="symbol" required placeholder="مثلاً فزر"></label>
-<label>قیمت سفارش به ریال<input id="price" type="number" min="1" required></label>
-<label>P/E نماد<input id="pe" type="number" step=".01" required></label>
-<label>P/E صنعت<input id="industry" type="number" step=".01" required></label>
-<label>نسبت حجم به میانگین ۳۰روزه<input id="volume" type="number" step=".1" value="2"></label>
-<label>نسبت ارزش معاملات به میانگین<input id="turnover" type="number" step=".1" value="1.2"></label>
-<label>قدرت خریدار حقیقی<input id="power" type="number" step=".1" value="1.5"></label>
-<label>خالص ورود پول حقیقی (میلیون ریال)<input id="flow" type="number" value="1"></label>
-<label>تأیید مثبت در چند روز از ۳ روز؟<input id="days" type="number" min="0" max="3" value="2"></label>
-<label>نسبت حجم تقاضا به عرضه<input id="book" type="number" step=".1" value="1.2"></label>
-</div>
-<p><label><input id="breakout" type="checkbox" style="width:auto;display:inline"> شکست معتبر مقاومت تأیید شده</label></p>
-<p><label><input id="supply" type="checkbox" style="width:auto;display:inline"> عرضه سنگین یا خروج پول مشاهده شده</label></p>
-<button type="submit">محاسبه و ثبت</button>
-</form>
+<div class="row"><button id="connect">دریافت / به‌روزرسانی بازار</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div>
+<p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. اگر مرورگر درخواست TSETMC را به‌دلیل محدودیت CORS مسدود کند، اتصال مستقیم از GitHub Pages ممکن نیست و باید پروکسی واسط امن راه‌اندازی شود. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
 </section>
-
 <section class="card">
-<h3>مدیریت سرمایه</h3>
-<div class="grid">
-<label>نقدینگی به تومان<input id="cash" type="number" value="10000000"></label>
-<label>سقف بودجه هر نماد (%)<input id="risk" type="number" value="10" min="1" max="100"></label>
-</div>
-<p>سقف بودجه هر نماد: <b id="budget">—</b> تومان</p>
-<p>تعداد نامزدها: <b id="count">۰</b> | عبور از فیلتر: <b id="passed">۰</b></p>
+<h3>وضعیت بازار</h3><div class="row">
+<div class="stat">نمادهای دریافتی<b id="total">—</b></div><div class="stat">نامزدهای حجمی<b id="candidates">—</b></div><div class="stat">آخرین دریافت<b id="clock">—</b></div>
+</div><p id="marketInfo" class="muted">برای دریافت داده، دکمه بالا را بزن.</p>
 </section>
-
 <section class="card">
-<h3>فهرست نامزدها</h3>
-<div class="scroll">
-<table>
-<thead><tr><th>نماد</th><th>امتیاز</th><th>P/E</th><th>حجم</th><th>قدرت خریدار</th><th>پول حقیقی</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-<tbody id="rows"></tbody>
-</table>
+<h3>فیلتر شکار آلفا X2</h3><div class="row">
+<input id="query" class="search" placeholder="جست‌وجوی نماد یا نام شرکت">
+<select id="filter"><option value="all">همه نمادها</option><option value="volume">حجم حداقل ۱.۵ برابر</option><option value="value">ارزش معاملات بالا</option><option value="watch">نامزدهای قابل بررسی</option></select>
 </div>
-<button class="alt" id="backup">خروجی پشتیبان JSON</button>
-<button class="del" id="clear">حذف همه</button>
+<p class="muted">فیلترهای قطعی نسخه X2 شامل P/E کمتر از ۱۲ و پایین‌تر از صنعت، حجم حداقل ۲ برابر میانگین ۳۰روزه، ورود پول حقیقی، قدرت خریدار و تأیید چندروزه است. API عمومی بازار به‌تنهایی همه این شاخص‌ها و میانگین تاریخی را نمی‌دهد؛ این نسخه موارد موجود را نمایش می‌دهد و برای داده‌های غایب امتیاز ساختگی نمی‌سازد.</p>
+<div class="scroll"><table><thead><tr><th>نماد / شرکت</th><th>آخرین قیمت (ریال)</th><th>پایانی (ریال)</th><th>درصد تغییر</th><th>حجم</th><th>ارزش (ریال)</th><th>وضعیت داده</th></tr></thead><tbody id="rows"><tr><td colspan="7">هنوز داده‌ای وجود ندارد.</td></tr></tbody></table></div>
 </section>
-
-<section class="card">
-<h3>برگه آماده‌سازی سفارش</h3>
-<div id="ticket">یک نماد را برای آماده‌سازی انتخاب کن.</div>
-</section>
+<section class="card"><h3>یادداشت فنی</h3><div id="diagnostic" class="muted">پس از اتصال، ساختار پاسخ API و فیلدهای شناسایی‌شده در این قسمت گزارش می‌شوند.</div></section>
 </main>
-
 <script>
-const $=id=>document.getElementById(id);
-let items=[];
-try{items=JSON.parse(localStorage.getItem("shekarX2")||"[]");if(!Array.isArray(items))items=[]}catch(e){items=[]}
-
-function save(){
- try{localStorage.setItem("shekarX2",JSON.stringify(items))}catch(e){alert("ذخیره‌سازی مرورگر در دسترس نیست. خروجی پشتیبان بگیر.")}
-}
-function number(id){return Number($(id).value)||0}
-function fmt(n){return Number(n||0).toLocaleString("fa-IR")}
-function score(x){
- let s=0;
- if(x.pe>0&&x.pe<12&&x.pe<x.industry)s+=15;
- else if(x.pe>=12&&x.pe<=15&&x.pe<x.industry)s+=7;
- if(x.volume>=2)s+=15;
- else if(x.volume>=1.5)s+=8;
- if(x.turnover>1)s+=10;
- if(x.flow>0)s+=15;
- if(x.power>=1.5)s+=12;
- else if(x.power>=1.2)s+=6;
- if(x.days>=2)s+=12;
- if(x.book>=1.5)s+=10;
- else if(x.book>=1)s+=5;
- if(x.breakout)s+=8;
- if(x.supply)s-=25;
- if(x.flow<0)s-=15;
- return Math.max(0,Math.min(100,s));
-}
-function status(x){
- const base=x.volume>=2&&x.turnover>1&&x.flow>0&&x.power>=1.5&&x.days>=2&&x.book>=1;
- if(x.supply||x.flow<0)return "هشدار عرضه / خروج";
- if(x.pe>0&&x.pe<12&&x.pe<x.industry&&base)return "عبور از فیلتر اصلی";
- if(x.pe>=12&&x.pe<=15&&x.pe<x.industry&&base)return "بررسی ویژه";
- return "نیازمند بررسی";
-}
-function render(){
- items.sort((a,b)=>b.score-a.score);
- $("rows").innerHTML=items.map(x=>`
- <tr>
- <td>${safe(x.symbol)}</td><td class="good">${fmt(x.score)}</td>
- <td>${fmt(x.pe)}</td><td>${fmt(x.volume)}×</td>
- <td>${fmt(x.power)}×</td><td>${fmt(x.flow)}</td>
- <td>${safe(status(x))}</td>
- <td><button data-action="prepare" data-id="${safe(x.id)}">آماده‌سازی</button>
- <button class="del" data-action="delete" data-id="${safe(x.id)}">حذف</button></td>
- </tr>`).join("")||'<tr><td colspan="8">هنوز نمادی ثبت نشده است.</td></tr>';
- $("count").textContent=fmt(items.length);
- $("passed").textContent=fmt(items.filter(x=>status(x)==="عبور از فیلتر اصلی").length);
- const cash=Math.max(0,number("cash"));
- const risk=Math.max(1,Math.min(100,number("risk")));
- $("budget").textContent=fmt(Math.floor(cash*risk/100));
- save();
-}
-function safe(v){
- return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-$("candidateForm").addEventListener("submit",e=>{
- e.preventDefault();
- const x={
- id:Date.now().toString(),symbol:$("symbol").value.trim(),
- price:number("price"),pe:number("pe"),industry:number("industry"),
- volume:number("volume"),turnover:number("turnover"),
- power:number("power"),flow:number("flow"),days:number("days"),
- book:number("book"),breakout:$("breakout").checked,supply:$("supply").checked
- };
- x.score=score(x);
- items=items.filter(a=>a.symbol!==x.symbol);
- items.push(x);render();e.target.reset();
- $("volume").value=2;$("turnover").value=1.2;
- $("power").value=1.5;$("flow").value=1;
- $("days").value=2;$("book").value=1.2;
-});
-$("rows").addEventListener("click",e=>{
- const b=e.target.closest("button[data-action]");
- if(!b)return;
- const x=items.find(a=>a.id===b.dataset.id);
- if(!x)return;
- if(b.dataset.action==="delete"){
-  items=items.filter(a=>a.id!==x.id);render();
- }
- if(b.dataset.action==="prepare")prepare(x);
-});
-function prepare(x){
- const budget=Math.floor(Math.max(0,number("cash"))*Math.max(1,Math.min(100,number("risk")))/100);
- const qty=x.price>0?Math.floor(budget/(x.price/10)):0;
- $("ticket").innerHTML=`
- <p>نماد: <b>${safe(x.symbol)}</b></p>
- <p>وضعیت: ${safe(status(x))}</p>
- <p>امتیاز: ${fmt(x.score)} از ۱۰۰</p>
- <p>قیمت: ${fmt(x.price)} ریال</p>
- <p>بودجه: ${fmt(budget)} تومان</p>
- <p>تعداد تقریبی: ${fmt(qty)} سهم</p>
- <button id="copyTicket">کپی مشخصات</button>`;
- $("copyTicket").addEventListener("click",()=>{
-  const text=`نماد: ${x.symbol}\nقیمت: ${x.price} ریال\nتعداد: ${qty} سهم`;
-  if(navigator.clipboard&&navigator.clipboard.writeText){
-   navigator.clipboard.writeText(text).then(()=>alert("کپی شد")).catch(()=>alert(text));
-  }else alert(text);
- });
-}
-$("backup").addEventListener("click",()=>{
- const blob=new Blob([JSON.stringify(items,null,2)],{type:"application/json"});
- const url=URL.createObjectURL(blob);
- const a=document.createElement("a");a.href=url;a.download="shekar-x2-backup.json";a.click();
- URL.revokeObjectURL(url);
-});
-$("clear").addEventListener("click",()=>{
- if(confirm("همه نامزدها حذف شوند؟")){items=[];render();$("ticket").textContent="فهرست پاک شد."}
-});
-$("cash").addEventListener("input",render);
-$("risk").addEventListener("input",render);
-render();
-</script>
-</body>
-</html>
+const API='https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5';
+const $=id=>document.getElementById(id);let instruments=[];
+const aliases={
+ name:['lVal18AFC','instrumentName','name','symbol','lVal30','lVal18','insName','cValMne'],
+ price:['pDrCotVal','lastPrice','last','price','pDrCot'],
+ close:['pClosing','closingPrice','close','pClosingPrice'],
+ yesterday:['priceYesterday','yesterdayPrice','pYClosing'],
+ volume:['qTotTran5J','volume','totalVolume','qTotTran'],
+ value:['qTotCap','value','tradeValue','totalValue'],
+ trades:['zTotTran','tradeCount','transactions']
+};
+function findVal(o,keys){for(const k of keys){if(o&&o[k]!==undefined&&o[k]!==null&&o[k]!== '')return o[k]}return null}
+function num(v){if(v===null||v===undefined)return null;const n=Number(String(v).replace(/,/g,''));return Number.isFinite(n)?n:null}
+function findArray(o,depth=0){if(depth>4||!o||typeof o!=='object')return null;if(Array.isArray(o)){if(o.length&&typeof o[0]==='object')return o;return null}for(const [k,v] of Object.entries(o)){if(Array.isArray(v)){const a=findArray(v,depth+1);if(a)return a}if(v&&typeof v==='object'){const a=findArray(v,depth+1);if(a)return a}}return null}
+function fmt(v){return v===null?'—':Number(v).toLocaleString('fa-IR')}
+function normalize(raw){return raw.map((o,i)=>{const name=findVal(o,aliases.name);const p=num(findVal(o,aliases.price)),c=num(findVal(o,aliases.close)),y=num(findVal(o,aliases.yesterday));return {id:o.insCode||i,name:String(name||o.insCode||'نامشخص'),price:p,close:c,yesterday:y,volume:num(findVal(o,aliases.volume)),value:num(findVal(o,aliases.value)),trades:num(findVal(o,aliases.trades)),raw:o}}).filter(x=>x.name!=='نامشخص'||x.price!==null)}
+function pct(x){const base=x.yesterday||x.close;if(x.price===null||!base)return null;return (x.price-base)*100/base}
+function render(){const q=$('query').value.trim().toLowerCase(),f=$('filter').value;let list=instruments.filter(x=>x.name.toLowerCase().includes(q));if(f==='volume')list=list.filter(x=>x.volume!==null&&x.volume>0);if(f==='value')list=list.filter(x=>x.value!==null&&x.value>0);if(f==='watch')list=list.filter(x=>x.volume!==null&&x.volume>0&&x.value!==null&&x.value>0);list.sort((a,b)=>(b.value||0)-(a.value||0));$('rows').innerHTML=list.slice(0,250).map(x=>{const d=pct(x);return '<tr><td>'+esc(x.name)+'</td><td>'+fmt(x.price)+'</td><td>'+fmt(x.close)+'</td><td class="'+(d>0?'ok':d<0?'bad':'')+'">'+(d===null?'—':d.toFixed(2).replace('.',',')+'٪')+'</td><td>'+fmt(x.volume)+'</td><td>'+fmt(x.value)+'</td><td class="warn">داده تابلو؛ نیازمند تکمیل حقیقی/حقوقی و تاریخچه</td></tr>'}).join('')||'<tr><td colspan="7">موردی مطابق فیلتر پیدا نشد.</td></tr>';$('total').textContent=fmt(instruments.length);$('candidates').textContent=fmt(instruments.filter(x=>x.volume&&x.value).length)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function load(){const b=$('connect');b.disabled=true;$('connection').textContent='در حال اتصال به TSETMC…';$('connection').className='warn';try{const res=await fetch(API,{method:'GET',mode:'cors',cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);const data=await res.json();const arr=findArray(data);if(!arr)throw new Error('پاسخ دریافت شد اما آرایه نمادها در ساختار JSON شناسایی نشد.');const normalized=normalize(arr);if(!normalized.length)throw new Error('آرایه پیدا شد اما فیلدهای نماد/قیمت قابل شناسایی نیستند.');instruments=normalized;render();$('connection').textContent='اتصال موفق؛ داده از TSETMC دریافت شد';$('connection').className='ok';$('updated').textContent='آخرین دریافت: '+new Date().toLocaleString('fa-IR');$('clock').textContent=new Date().toLocaleTimeString('fa-IR');const sample=arr[0]||{};$('marketInfo').textContent='داده خام شامل '+arr.length+' ردیف است. نمونه کلیدها: '+Object.keys(sample).slice(0,18).join('، ');$('diagnostic').textContent='کلیدهای سطح اول پاسخ: '+Object.keys(data).join('، ')+' | کلیدهای اولین ردیف: '+Object.keys(sample).join('، ')+' | فیلدهای نگاشت‌شده: '+Object.entries(aliases).map(([k,v])=>k+': '+(findVal(sample,v)!==null?'یافت شد':'یافت نشد')).join('؛ ')}catch(e){$('connection').textContent='اتصال ناموفق';$('connection').className='bad';$('diagnostic').textContent='خطا: '+e.message+' | اگر خطای Failed to fetch یا CORS است، صفحه ایستا اجازه خواندن مستقیم API را ندارد. باید Google Apps Script به‌عنوان واسط داده تنظیم شود؛ این خطا به معنی خرابی مخزن نیست.';$('marketInfo').textContent='هیچ داده زنده‌ای بارگذاری نشد؛ اطلاعات قبلی نمایش داده نمی‌شود.'}finally{b.disabled=false}}
+$('connect').addEventListener('click',load);$('query').addEventListener('input',render);$('filter').addEventListener('change',render);
+</script></body></html>
