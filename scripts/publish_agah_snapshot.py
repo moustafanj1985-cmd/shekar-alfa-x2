@@ -593,7 +593,9 @@ def main():
         tech["marketPass"] = bool(market_context.get("pass"))
         tech["industryContext"] = industry_context
         tech["industryPass"] = bool(industry_context.get("pass"))
-        tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"])
+        tech["candleFresh"] = bool(candles and candles[-1].get("time") == market_date)
+        tech["tradable"] = bool((row.get("status") or {}).get("isOkToTrade"))
+        tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
         technical_stats[isin] = tech
         support_resistance_by_isin[isin] = support_resistance(candles)
 
