@@ -558,10 +558,15 @@ async function drawSelectedChart(){
  }else if(candleCacheLoaded[x.id]){x.candles=candleCache[x.id]||[]}
  if(requestId!==chartRequestId)return;
  if(chartTimeframe==='1w'||chartTimeframe==='1mo'){
+  const higherBars=aggregateDailyCandlesToHigher(x.candles,chartTimeframe);
   renderHigherTimeframeChart(x,chartTimeframe);
   $('intradayReadout').innerHTML='';
-  $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+(chartTimeframe==='1w'?'هفتگی':'ماهانه')+'</b></span><span class="stat">منبع<b>تجمیع OHLC روزانه</b></span>';
-  $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+(chartTimeframe==='1w'?'هفتگی':'ماهانه')+' | حمایت و مقاومت بخش پایین بر مبنای روزانه است.';
+  const t=x.technical||{},higherLabel=chartTimeframe==='1w'?'هفتگی':'ماهانه';
+  const visibleCount=Math.min(CHART_WINDOW_SIZE,Math.max(0,higherBars.length-chartHistoryOffset));
+  const latestHigher=higherBars[Math.max(0,higherBars.length-1-chartHistoryOffset)];
+  $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+higherLabel+'</b></span><span class="stat">منبع<b>تجمیع OHLC روزانه</b></span><span class="stat">تعداد کندل<b>'+fmt(visibleCount)+'</b></span><span class="stat">آخرین کندل<b>'+(latestHigher?.time||'—')+'</b></span><span class="stat">روند هفتگی<b>'+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+'</b></span><span class="stat">وضعیت بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">وضعیت صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">تازگی کندل روزانه<b>'+(t.candleFresh?'امروز':'قدیمی')+'</b></span><span class="stat">وضعیت نماد<b>'+(t.tradable?'مجاز':'غیرمجاز')+'</b></span><span class="stat">تأیید روزانه<b>'+(t.finalPass?'کامل':'کامل نیست')+'</b></span><span class="stat">داده ۴۵/۱۵/۵ دقیقه<b>'+(x.intraday?.timeframes?'دریافت شده':'موجود نیست')+'</b></span>';
+  const timeframeLabels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
+  $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'TSETMC از مسیر تیندکس')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه';
   return;
  }
  if(chartTimeframe!=='1d'){
