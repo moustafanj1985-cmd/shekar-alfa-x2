@@ -774,10 +774,11 @@ def main():
         isin = row.get("instrumentIsin")
         symbol = row.get("symbol") or isin
         frames = {}
+        ins_code = None
+        intraday_attempted += 3
         try:
             ins_code, tick_count, aggregated = get_tsetmc_intraday_candles(session, symbol, isin, market_date)
             for interval in ("45m", "15m", "5m"):
-                intraday_attempted += 1
                 bars = aggregated.get(interval) or []
                 frames[interval] = analyze_intraday(bars, interval)
                 frames[interval]["candles"] = bars
@@ -788,7 +789,7 @@ def main():
                 frames[interval] = {"available": False, "pass": False,
                                     "reason": str(exc)[:180], "candleCount": 0}
         intraday_candles[isin] = {
-            "symbol": symbol, "insCode": ins_code if "ins_code" in locals() else None,
+            "symbol": symbol, "insCode": ins_code,
             "dailyConfirmed": bool((technical_stats.get(isin) or {}).get("finalPass")),
             "timeframes": frames,
         }
