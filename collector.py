@@ -151,7 +151,7 @@ def refresh_market_loop() -> None:
             try:
                 result = subprocess.run(
                     [sys.executable, str(ROOT / "scripts" / "publish_agah_snapshot.py")],
-                    cwd=ROOT, capture_output=True, text=True, timeout=240,
+                    cwd=ROOT, capture_output=True, text=True, timeout=900,
                     env=os.environ.copy(),
                 )
                 if result.returncode != 0:
