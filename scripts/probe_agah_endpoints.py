@@ -23,6 +23,25 @@ ENDPOINTS = [
 ]
 
 
+def create_session():
+    """Create a browser-like curl_cffi session with optional trusted market proxy."""
+    import os
+    from urllib.parse import urlsplit
+
+    session = create_session()
+    proxy_url = os.environ.get("MARKET_PROXY_URL", "").strip()
+    if proxy_url:
+        parsed = urlsplit(proxy_url)
+        if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.netloc:
+            raise RuntimeError("MARKET_PROXY_URL must be a valid http(s) or socks5 proxy URL")
+        # Never print the proxy URL: it may contain credentials.
+        session.proxies.update({"http": proxy_url, "https": proxy_url})
+        print("MARKET_PROXY_CONFIGURED: true", flush=True)
+    else:
+        print("MARKET_PROXY_CONFIGURED: false (direct connection)", flush=True)
+    return session
+
+
 def main():
     session = requests.Session(impersonate="chrome")
     try:
