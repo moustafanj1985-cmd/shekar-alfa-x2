@@ -62,7 +62,7 @@ jobs:
             tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-
 
       - name: Probe Agah API with exact curl_cffi request path (manual runs only)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         run: |
           python - <<'PY'
           from curl_cffi import requests
