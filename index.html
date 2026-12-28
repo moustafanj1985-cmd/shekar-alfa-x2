@@ -112,7 +112,7 @@ async function resolveTsetmcInsCode(x){
  if(codes.length!==1)throw new Error('کد معاملاتی TSETMC برای نماد به‌صورت یکتا پیدا نشد');
  return codes[0];
 }
-function aggregateTsetmcTicks(ticks,date,intervalMinutes){
+function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
  const byTrade=new Map();
  for(const t of ticks||[]){
   try{
@@ -142,7 +142,7 @@ function aggregateTsetmcTicks(ticks,date,intervalMinutes){
   const hour=Math.floor(bucket/60),minute=bucket%60;
   const stamp=date+'T'+String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0')+':00+03:30';
   const end=bucket+intervalMinutes;
-  const partial=nowMinute<12*60+30?end>nowMinute:end>12*60+30;
+  const partial=!sessionClosed&&(nowMinute<12*60+30?end>nowMinute:end>12*60+30);
   bars.push({time:stamp,...values,partial});
  }
  return bars;
@@ -174,19 +174,22 @@ function renderIntradayReadout(x){
  if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'بررسی درون‌روزی هنوز اجرا نشده است؛ برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه، دکمه بالا را بزن.':'ابتدا باید غربال تکنیکال روزانه این نماد تأیید شود.')+'</div>';return;}
  const frames=x.intraday?.timeframes||{};
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
- const header=dailyOk?'نتیجه بررسی دستی پس از عبور از فیلتر روزانه':'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
+ const header=dailyOk?'نتیجه بررسی پس از عبور از فیلتر روزانه'+(x.intraday?.sessionStatus?' · '+x.intraday.sessionStatus:'')+(x.intraday?.source?' · منبع: '+x.intraday.source:''):'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
  $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>'+header+'</b><br>'+labels.map(([key,label])=>{
   const v=frames[key],state=!dailyOk?'منتظر تأیید روزانه':!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
   const detail=!dailyOk?'ابتدا باید شروط کامل کندل روزانه تأیید شود':v?.reason||'هنوز برای این نماد دریافت نشده';
   return '<span class="stat" title="'+esc(detail)+'">'+label+'<b class="'+(dailyOk&&v?.pass?'ok':dailyOk&&v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(detail)+'</small></span>';
  }).join('')+'</div>';
 }
-async function loadIntradayForSelected(x,requestId,quiet=false){
+async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
  if(!isTechnicalDiscovery(x)){if(!quiet)renderIntradayReadout(x);return}
  const dailyDate=String(x.candles?.at(-1)?.time||'').slice(0,10);
  if(!dailyDate){if(!quiet)renderIntradayReadout(x);return}
  const cacheKey=x.id+'_'+dailyDate,now=Date.now();
- if(intradayCache[cacheKey]&&now-intradayCache[cacheKey].savedAt<90000){
+ if(force)delete intradayCache[cacheKey];
+ const cached=intradayCache[cacheKey];
+ const cacheTtl=cached&&Object.values(cached.data?.timeframes||{}).some(v=>v?.available)?90000:15000;
+ if(cached&&now-cached.savedAt<cacheTtl){
   x.intraday=intradayCache[cacheKey].data;if(!quiet)renderIntradayReadout(x);return;
  }
  if(intradayLoading[cacheKey])return;
@@ -195,25 +198,27 @@ async function loadIntradayForSelected(x,requestId,quiet=false){
  try{
   const insCode=await resolveTsetmcInsCode(x);
   const dateKey=dailyDate.replace(/-/g,'');
-  let ticks=[];
-  const tehranDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  if(tehranDate===dailyDate){
-   try{
-    const latest=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode);
-    ticks=Array.isArray(latest.trade)?latest.trade:[];
-   }catch(e){}
+  let ticks=[],source='';
+  const tehranNow=new Date();
+  const tehranDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(tehranNow);
+  const tehranParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(tehranNow);
+  const tehranMinute=Number(tehranParts.find(p=>p.type==='hour')?.value||0)*60+Number(tehranParts.find(p=>p.type==='minute')?.value||0);
+  const sessionClosed=dailyDate<tehranDate||(dailyDate===tehranDate&&tehranMinute>=12*60+30);
+  const tryList=async(url,key)=>{
+   try{const response=await tsetmcJson(url);const rows=Array.isArray(response[key])?response[key]:[];if(rows.length>ticks.length){ticks=rows;source=url.includes('/true')?'تاریخچه تجمیعی معاملات TSETMC':'تاریخچه خام معاملات TSETMC';}return rows.length}catch(e){return 0}
+  };
+  if(dailyDate===tehranDate){
+   await tryList('https://cdn.tsetmc.com/api/Trade/GetTrade/'+insCode,'trade');
+   if(!ticks.length)await tryList('https://cdn.tsetmc.com/api/Trade/GetTradeIntraDay/'+insCode,'tradeIntraDay');
   }
-  try{
-   const history=await tsetmcJson('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false');
-   const historyTicks=Array.isArray(history.tradeHistory)?history.tradeHistory:[];
-   if(historyTicks.length>ticks.length)ticks=historyTicks;
-  }catch(e){if(!ticks.length)throw e;}
-  if(!ticks.length)throw new Error('فهرست معاملات درون‌روزی برای '+dailyDate+' خالی است؛ منبع ممکن است معاملات امروز را پس از پایان پردازش منتشر کند');
+  await tryList('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false','tradeHistory');
+  if(!ticks.length)await tryList('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/true','tradeHistory');
+  if(!ticks.length)throw new Error('تاریخچه معاملات '+dailyDate+' از هیچ‌یک از مسیرهای TSETMC دریافت نشد؛ این مشکل به بسته‌بودن بازار محدود نیست و ممکن است API یا دسترسی مرورگر پاسخ نداده باشد.');
   const raw={};
-  raw['45m']=aggregateTsetmcTicks(ticks,dailyDate,45);
-  raw['15m']=aggregateTsetmcTicks(ticks,dailyDate,15);
-  raw['5m']=aggregateTsetmcTicks(ticks,dailyDate,5);
-  const data={dailyConfirmed:true,insCode,tickCount:ticks.length,timeframes:{
+  raw['45m']=aggregateTsetmcTicks(ticks,dailyDate,45,sessionClosed);
+  raw['15m']=aggregateTsetmcTicks(ticks,dailyDate,15,sessionClosed);
+  raw['5m']=aggregateTsetmcTicks(ticks,dailyDate,5,sessionClosed);
+  const data={dailyConfirmed:true,insCode,tickCount:ticks.length,source,sessionDate:dailyDate,sessionStatus:sessionClosed?'آخرین جلسه کامل معاملاتی':'جلسه جاری؛ کندل ناتمام حذف می‌شود',timeframes:{
    '45m':analyzeBrowserIntraday(raw['45m'],'45m'),
    '15m':analyzeBrowserIntraday(raw['15m'],'15m'),
    '5m':analyzeBrowserIntraday(raw['5m'],'5m')
@@ -349,7 +354,7 @@ $('scanIntraday').addEventListener('click',scanIntradayUniverse);
 $('showCandidates').addEventListener('click',()=>{$('query').value='';$('symbolFilter').value='';$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
-$('runIntraday').addEventListener('click',async()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(!x||!isTechnicalDiscovery(x))return;const id=++chartRequestId;$('runIntraday').disabled=true;$('runIntraday').textContent='در حال دریافت معاملات…';await loadIntradayForSelected(x,id);});
+$('runIntraday').addEventListener('click',async()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(!x||!isTechnicalDiscovery(x))return;const id=++chartRequestId;$('runIntraday').disabled=true;$('runIntraday').textContent='در حال دریافت معاملات…';await loadIntradayForSelected(x,id,false,true);});
 $('chartSymbol').addEventListener('change',()=>{const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x)$('chartSearch').value=x.name;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
 $('rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-symbol]');if(!tr)return;const id=tr.getAttribute('data-symbol');$('chartSymbol').value=id;$('symbolFilter').value=id;render();drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});$('connect').addEventListener('click',load);$('query').addEventListener('input',render);$('filter').addEventListener('input',render);$('filter').addEventListener('change',render);$('symbolFilter').addEventListener('change',()=>{render();const id=$('symbolFilter').value;if(id){$('chartSymbol').value=id;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});}});
 function startApp(){if(window.__shekarAlphaStarted)return;window.__shekarAlphaStarted=true;$('connection').textContent='در حال آغاز دریافت داده بازار…';$('connection').className='warn';load();setInterval(()=>{if(!$('connect').disabled)load()},60000)}
