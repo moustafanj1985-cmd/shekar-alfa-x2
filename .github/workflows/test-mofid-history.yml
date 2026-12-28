@@ -1,4 +1,4 @@
-name: Test Mofid OHLC history
+name: Test Tindex stock OHLC history
 on:
   workflow_dispatch:
   push:
@@ -10,44 +10,25 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install curl client
-        run: python -m pip install --disable-pip-version-check curl_cffi
-      - name: Test public Mofid daily candles
+      - name: Test public Tindex stock candle route
         run: |
           python - <<'PY'
-          import json, time
-          from curl_cffi import requests
-          data=json.load(open("data/market.json",encoding="utf-8"))
-          isins=list((data.get("candles") or {}).keys())[:1]
-          s=requests.Session(impersonate="chrome")
-          base="https://bv.emofid.com/gateway"
-          headers={
-            "Accept":"application/json, text/plain, */*",
-            "Accept-Language":"fa-IR,fa;q=0.9,en;q=0.8",
-            "Referer":"https://bv.emofid.com/market",
-            "Origin":"https://bv.emofid.com",
-            "accept-info":f"{int(time.time()*1000)*4564567}.3094776426",
-          }
-          now=int(time.time())
-          ok=0
-          for isin in isins:
-            params={"symbol":isin,"resolution":"1D","from_time":now-365*86400,"to_time":now,"adjusted":"true"}
-            try:
-              r=s.get(base+"/quotes/history",params=params,headers=headers,timeout=10)
-              print("TEST",isin,"HTTP",r.status_code,"BYTES",len(r.content))
-              j=r.json() if r.status_code==200 else {}
-              count=min(len(j.get(k) or []) for k in ("t","o","h","l","c","v")) if j.get("s")=="ok" else 0
-              print("RESULT",isin,"status",j.get("s"),"candles",count,"sample",{k:(j.get(k) or [])[-1:] for k in ("t","o","h","l","c","v")})
-              if count>=50: ok+=1
-            except Exception as e:
-              print("ERROR",isin,type(e).__name__,str(e)[:250])
-            time.sleep(.5)
-          print("SUMMARY tested",len(isins),"with_50plus_candles",ok)
-          if ok==0: raise SystemExit("No usable Mofid OHLC history returned")
+          import requests
+          url="https://tindex.app/_data/stock-market/symbol/%D9%88%D9%84%DB%8C%D8%B2/candles?range=1y&interval=daily"
+          headers={"Accept":"application/json","Origin":"https://tindex.app","Referer":"https://tindex.app/en/stocks/%D9%88%D9%84%DB%8C%D8%B2/chart/"}
+          r=requests.get(url,headers=headers,timeout=20)
+          print("HTTP",r.status_code,"BYTES",len(r.content))
+          print(r.text[:12000])
+          r.raise_for_status()
+          j=r.json()
+          if not j.get("success"): raise SystemExit("Tindex stock candle API returned unsuccessful response")
+          d=j.get("data") or {}
+          print("CANDLE_COUNT",d.get("count"),"SOURCE",d.get("source"),"KEYS",list(d.keys()))
+          if int(d.get("count") or 0)<50: raise SystemExit("Fewer than 50 daily OHLC candles")
           PY
