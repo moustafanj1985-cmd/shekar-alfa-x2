@@ -120,7 +120,8 @@ def main():
                     continue
             except Exception:
                 pass
-        encoded = urllib.parse.quote(symbol, safe="")
+        slug = symbol.replace(" ", "-")
+        encoded = urllib.parse.quote(slug, safe="")
         url = f"{BASE}/{encoded}/candles?range=1y&interval=daily"
         headers = {"Referer": f"https://tindex.app/en/stocks/{encoded}/chart/"}
 
