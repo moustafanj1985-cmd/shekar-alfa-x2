@@ -2,25 +2,32 @@ import json
 from datetime import datetime, timezone
 from io import BytesIO
 
-import requests
+from curl_cffi import requests
 from openpyxl import load_workbook
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+TSETMC_HEADERS = {
     "Accept": "application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,*/*",
     "Referer": "https://www.tsetmc.com/",
     "Origin": "https://www.tsetmc.com",
 }
+AGAH_HEADERS = {
+    "Accept": "*/*",
+    "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
+    "Referer": "https://research.agah.com/",
+    "Content-Type": "application/json",
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin",
+}
 URLS = [
-    ("legacy_https_excel", "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"),
-    ("legacy_http_excel", "http://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"),
-    ("cdn_marketwatch", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0"),
-    ("cdn_client_types", "https://cdn.tsetmc.com/api/ClientType/GetClientTypeAll"),
-    ("cdn_ir_instrument_search", "https://cdn.tsetmc.ir/api/Instrument/GetInstrumentSearch/%D9%81%D8%B2%D8%B1"),
-    ("cdn_com_instrument_search", "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/%D9%81%D8%B2%D8%B1"),
-    ("webgw_cash_marketwatch", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa"),
-    ("tsetmc_ir_home", "https://www.tsetmc.ir/"),
-    ("brsapi_marketwatch", "https://BrsApi.ir/Api/Tsetmc/AllSymbols.php?key=demo"),
+    ("legacy_https_excel", "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0", TSETMC_HEADERS),
+    ("legacy_http_excel", "http://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0", TSETMC_HEADERS),
+    ("cdn_marketwatch", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0", TSETMC_HEADERS),
+    ("cdn_client_types", "https://cdn.tsetmc.com/api/ClientType/GetClientTypeAll", TSETMC_HEADERS),
+    ("webgw_cash_marketwatch", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa", TSETMC_HEADERS),
+    ("agah_full_market", "https://research.agah.com/backend/market/instrumentInfo", AGAH_HEADERS),
+    ("agah_stock_catalog", "https://research.agah.com/backend/stock/all", AGAH_HEADERS),
+    ("agah_market_summary", "https://research.agah.com/backend/landing/baseInfo", AGAH_HEADERS),
 ]
 
 def inspect_response(name, url, response):
@@ -34,7 +41,7 @@ def inspect_response(name, url, response):
     response.raise_for_status()
     body = response.content
     if not body:
-        result["error"] = "empty response"
+        result.update({"error": "empty response", "usable": False})
         return result
 
     if body.startswith(b"PK"):
@@ -64,14 +71,16 @@ def inspect_response(name, url, response):
         payload = response.json()
         result["format"] = "json"
         result["top_level_keys"] = list(payload.keys())[:30] if isinstance(payload, dict) else []
-        arrays = {}
-        if isinstance(payload, dict):
-            for key, value in payload.items():
-                if isinstance(value, list):
-                    arrays[key] = len(value)
-        result["array_counts"] = arrays
-        result["sample"] = str(payload)[:1200]
-        result["usable"] = bool(arrays) and any(n > 0 for n in arrays.values())
+        data = payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
+        if isinstance(data, list):
+            count = len(data)
+        elif isinstance(data, dict):
+            count = sum(len(v) for v in data.values() if isinstance(v, list))
+        else:
+            count = 0
+        result["record_count"] = count
+        result["sample"] = str(data)[:1400]
+        result["usable"] = count > 0 or (name == "agah_market_summary" and isinstance(data, dict) and bool(data))
     except Exception:
         result["format"] = "unknown"
         result["preview"] = body[:400].decode("utf-8", errors="replace")
@@ -79,12 +88,12 @@ def inspect_response(name, url, response):
     return result
 
 def main():
-    session = requests.Session()
+    session = requests.Session(impersonate="chrome")
     results = []
-    for name, url in URLS:
-        print(f"\n--- Testing {name} ---")
+    for name, url, headers in URLS:
+        print(f"\\n--- Testing {name} ---")
         try:
-            response = session.get(url, headers=HEADERS, timeout=(10, 25))
+            response = session.get(url, headers=headers, timeout=18)
             print("HTTP:", response.status_code, "| bytes:", len(response.content),
                   "| type:", response.headers.get("Content-Type"))
             item = inspect_response(name, url, response)
@@ -102,10 +111,10 @@ def main():
     }
     with open("marketwatch-test-result.json", "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
-    print("\n=== SUMMARY ===")
+    print("\\n=== SUMMARY ===")
     print(json.dumps(output, ensure_ascii=False, indent=2))
     if not output["working_sources"]:
-        raise RuntimeError("No tested TSETMC endpoint returned usable market data.")
+        raise RuntimeError("No tested TSETMC or Agah endpoint returned usable market data.")
 
 if __name__ == "__main__":
     main()
