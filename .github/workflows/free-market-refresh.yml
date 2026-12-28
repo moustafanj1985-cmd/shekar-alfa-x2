@@ -1,0 +1,53 @@
+name: Free scheduled market refresh
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Tehran market days: Saturday through Wednesday.
+    # UTC 05:45, 06:45, 07:45, 08:45 and 09:05 ~= 09:15 to 12:35 Tehran.
+    - cron: "45 5,6,7,8 * * 6,0-3"
+    - cron: "5 9 * * 6,0-3"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: free-market-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout latest repository data
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install collector dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Collect and validate market snapshot
+        env:
+          INTRADAY_ENABLED: "0"
+        run: python scripts/publish_agah_snapshot.py
+
+      - name: Publish refreshed data to GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/market.json data/daily-history.json data/collector-progress.json
+          if git diff --cached --quiet; then
+            echo "No data changes to publish."
+            exit 0
+          fi
+          git commit -m "chore(data): refresh market snapshot"
+          git push origin HEAD:main
