@@ -631,10 +631,27 @@ def main():
         and (row.get("CustomerPowerByFormula") or 0) >= 1.5
         and (row.get("SuspiciousValue") or 0) >= 2
     ]
+
+    # Personal watchlist gets first priority for daily OHLC requests.
+    watchlist_path = Path("watchlist.json")
+    try:
+        watchlist_payload = json.loads(watchlist_path.read_text(encoding="utf-8")) if watchlist_path.exists() else {}
+        watchlist_symbols = {str(x).strip().replace("ي", "ی").replace("ك", "ک").replace(" ", "")
+                             for x in (watchlist_payload.get("symbols") or []) if str(x).strip()}
+    except Exception as exc:
+        print("WATCHLIST_READ_ERROR", str(exc)[:160])
+        watchlist_symbols = set()
+    watchlist_rows = [
+        row for row in screener
+        if str(row.get("Symbol") or "").strip().replace("ي", "ی").replace("ك", "ک").replace(" ", "") in watchlist_symbols
+        and row.get("InstrumentIsin") and row.get("Symbol")
+    ][:40]
+    watchlist_isins = {row.get("InstrumentIsin") for row in watchlist_rows}
+    candle_targets = watchlist_rows + [row for row in prelim if row.get("InstrumentIsin") not in watchlist_isins]
     trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
     market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
     live_candles_by_isin = {}
-    for row in prelim:
+    for row in candle_targets:
         isin = row.get("InstrumentIsin")
         symbol = row.get("Symbol")
         if not isin or not symbol:
@@ -646,7 +663,7 @@ def main():
             print("LIVE_CANDLE_ERROR", symbol, str(exc)[:180])
 
     detail_stats = {}
-    for row in prelim:
+    for row in candle_targets:
         isin = row.get("InstrumentIsin")
         if not isin:
             continue
