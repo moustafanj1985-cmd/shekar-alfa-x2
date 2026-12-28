@@ -402,7 +402,7 @@ async function ensureIntradayForScan(x){
  const dailyDate=String(x.candles.at(-1)?.time||'').slice(0,10);
  if(!dailyDate)throw new Error('تاریخ آخرین کندل روزانه نامعتبر است');
  const cacheKey=x.id+'_'+dailyDate+'_h1';
- await loadIntradayForSelected(x,-1,true,false,1);
+ await loadIntradayForSelected(x,-1,true,true,1);
  let wait=0;
  while(intradayLoading[cacheKey]&&wait<240){await new Promise(resolve=>setTimeout(resolve,250));wait++;}
  if(intradayLoading[cacheKey])throw new Error('مهلت انتظار دریافت کندل درون‌روزی تمام شد');
