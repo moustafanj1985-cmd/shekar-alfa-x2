@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "scripts/publish_agah_snapshot.py"
+      - "data/candles/**"
+      - "data/candles-status.json"
       - ".github/workflows/publish-agah-market.yml"
   schedule:
     - cron: "*/5 * * * *"
