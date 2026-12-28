@@ -1,6 +1,9 @@
 name: Free scheduled market refresh
 
 on:
+  push:
+    paths:
+      - ".github/workflows/free-market-refresh.yml"
   workflow_dispatch:
   schedule:
     # Tehran market days: Saturday through Wednesday.
@@ -37,7 +40,9 @@ jobs:
 
       - name: Collect and validate market snapshot
         env:
-          INTRADAY_ENABLED: "0"
+          INTRADAY_ENABLED: "1"
+          INTRADAY_MAX_SYMBOLS: "15"
+          INTRADAY_HISTORY_SESSIONS: "20"
         run: python scripts/publish_agah_snapshot.py
 
       - name: Publish refreshed data to GitHub Pages
