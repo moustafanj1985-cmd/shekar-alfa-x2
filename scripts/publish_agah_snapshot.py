@@ -75,17 +75,16 @@ def main():
         pe = row.get("PToE")
         if sector and isinstance(pe, (int, float)) and pe > 0:
             sector_pes.setdefault(str(sector), []).append(float(pe))
-    sector_medians = {}
+    sector_averages = {}
     for sector, values in sector_pes.items():
-        values.sort()
-        sector_medians[sector] = values[(len(values) - 1) // 2]
+        sector_averages[sector] = sum(values) / len(values)
 
     prelim = [
         row for row in screener
         if isinstance(row.get("PToE"), (int, float))
         and 0 < row["PToE"] < 12
         and row.get("SectorCode") is not None
-        and row["PToE"] < sector_medians.get(str(row["SectorCode"]), float("inf"))
+        and row["PToE"] < sector_averages.get(str(row["SectorCode"]), float("inf"))
         and (row.get("MaximumCashFlow") or 0) > 0
         and (row.get("CustomerPowerByFormula") or 0) >= 1.5
         and (row.get("SuspiciousValue") or 0) >= 2
@@ -170,7 +169,7 @@ def main():
         "summary": summary,
         "screenerColumns": screener_meta["columns"],
         "screener": screener,
-        "sectorMedianPe": sector_medians,
+        "sectorAveragePe": sector_averages,
         "detailStats": detail_stats,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
