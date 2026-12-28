@@ -218,9 +218,10 @@ def technical_analysis(candles):
     dx_values = []
     for i in range(14, len(trs)):
         if i > 14:
-            tr_s = tr_s - tr_s/14 + trs[i]
-            pdm_s = pdm_s - pdm_s/14 + plus_dms[i]
-            mdm_s = mdm_s - mdm_s/14 + minus_dms[i]
+            j = i - 1
+            tr_s = tr_s - tr_s/14 + trs[j]
+            pdm_s = pdm_s - pdm_s/14 + plus_dms[j]
+            mdm_s = mdm_s - mdm_s/14 + minus_dms[j]
         pdi = 100*pdm_s/tr_s if tr_s else 0
         mdi = 100*mdm_s/tr_s if tr_s else 0
         dx_values.append(100*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi else 0)
