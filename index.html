@@ -63,8 +63,8 @@ function emptyReportMessage(f){
   const final=x2.filter(x=>x.technical?.finalPass).length;
   return '<tr><td colspan="16">هنوز نامزد نهایی X2 نداریم. پیش‌نامزد بنیادی: '+fmt(x2.length)+' | امتیاز حداقل ۷۵: '+fmt(score)+' | غربال تکنیکال با کندل تازه: '+fmt(technical)+' | تریگر ورود: '+fmt(trigger)+' | روند هفتگی: '+fmt(weekly)+' | بازار مساعد: '+fmt(market)+' | صنعت/هم‌صنعت مساعد: '+fmt(industry)+' | تأیید نهایی: '+fmt(final)+'. برای دیدن علت رد هر نماد، فیلتر «پیش‌نامزدهای روزانه X2» را انتخاب کن.</td></tr>';
  }
- if(f==='technical')return '<tr><td colspan="15">داده کندلی کامل OHLC کافی برای محاسبه امتیاز تکنیکال دریافت نشده است؛ بدون حداقل ۵۰ کندل، امتیاز صادر نمی‌شود.</td></tr>';
- return '<tr><td colspan="15">موردی مطابق فیلتر پیدا نشد.</td></tr>';
+ if(f==='technical')return '<tr><td colspan="16">هیچ نمادی از شروط موتور کشف فرصت عبور نکرده است؛ تازگی کندل، مجاز بودن نماد و امتیاز تکنیکال را بررسی کن.</td></tr>';
+ return '<tr><td colspan="16">موردی مطابق فیلتر پیدا نشد.</td></tr>';
 }
 function entryPlan(x){
  const t=x.technical||{},sr=x.supportResistance||{},price=num(sr.lastClose)||num(t.lastClose)||num(x.close);
