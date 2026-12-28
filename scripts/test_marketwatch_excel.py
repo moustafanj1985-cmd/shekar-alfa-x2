@@ -1,68 +1,106 @@
 import json
-import sys
 from datetime import datetime, timezone
+from io import BytesIO
 
 import requests
 from openpyxl import load_workbook
-from io import BytesIO
 
-URL = "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,*/*",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,*/*",
     "Referer": "https://www.tsetmc.com/",
     "Origin": "https://www.tsetmc.com",
 }
+URLS = [
+    ("legacy_https_excel", "https://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"),
+    ("legacy_http_excel", "http://old.tsetmc.com/tsev2/excel/MarketWatchPlus.aspx?d=0"),
+    ("cdn_marketwatch", "https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch?market=0&industrialGroup=&paperTypes%5B0%5D=1&paperTypes%5B1%5D=2&paperTypes%5B2%5D=3&paperTypes%5B3%5D=4&paperTypes%5B4%5D=5&paperTypes%5B5%5D=6&paperTypes%5B6%5D=7&paperTypes%5B7%5D=8&paperTypes%5B8%5D=9&showTraded=false&withBestLimits=false&hEven=0&RefID=0"),
+    ("cdn_client_types", "https://cdn.tsetmc.com/api/ClientType/GetClientTypeAll"),
+]
 
-def main():
-    print("Requesting TSETMC legacy market watch...")
-    response = requests.get(URL, headers=HEADERS, timeout=(20, 90))
-    print("HTTP:", response.status_code)
-    print("Content-Type:", response.headers.get("Content-Type", "unknown"))
-    response.raise_for_status()
-    data = response.content
-    print("Downloaded bytes:", len(data))
-    print("File signature:", data[:8].hex())
-
-    if not data:
-        raise RuntimeError("TSETMC returned an empty response.")
-    if not data.startswith(b"PK"):
-        preview = data[:300].decode("utf-8", errors="replace")
-        raise RuntimeError("Response is not an XLSX workbook. First bytes: " + repr(preview))
-
-    workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
-    sheet = workbook.active
-    rows = sheet.iter_rows(values_only=True)
-    header = next(rows, ())
-    count = 0
-    sample = []
-    for row in rows:
-        if any(value is not None for value in row):
-            count += 1
-            if len(sample) < 5:
-                sample.append([str(v) if v is not None else None for v in row[:12]])
-
+def inspect_response(name, url, response):
     result = {
-        "tested_at_utc": datetime.now(timezone.utc).isoformat(),
-        "source": URL,
+        "name": name,
+        "url": url,
         "http_status": response.status_code,
         "content_type": response.headers.get("Content-Type"),
-        "download_bytes": len(data),
-        "sheet_name": sheet.title,
-        "column_count": len(header),
-        "header": [str(v) if v is not None else None for v in header],
-        "instrument_rows": count,
-        "sample_first_5_rows": sample,
+        "bytes": len(response.content),
+    }
+    response.raise_for_status()
+    body = response.content
+    if not body:
+        result["error"] = "empty response"
+        return result
+
+    if body.startswith(b"PK"):
+        wb = load_workbook(BytesIO(body), read_only=True, data_only=True)
+        ws = wb.active
+        iterator = ws.iter_rows(values_only=True)
+        header = next(iterator, ())
+        count = 0
+        sample = []
+        for row in iterator:
+            if any(v is not None for v in row):
+                count += 1
+                if len(sample) < 3:
+                    sample.append([str(v) if v is not None else None for v in row[:10]])
+        result.update({
+            "format": "xlsx",
+            "sheet": ws.title,
+            "columns": len(header),
+            "header": [str(v) if v is not None else None for v in header],
+            "instrument_rows": count,
+            "sample": sample,
+            "usable": count > 0,
+        })
+        return result
+
+    try:
+        payload = response.json()
+        result["format"] = "json"
+        result["top_level_keys"] = list(payload.keys())[:30] if isinstance(payload, dict) else []
+        arrays = {}
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                if isinstance(value, list):
+                    arrays[key] = len(value)
+        result["array_counts"] = arrays
+        result["sample"] = str(payload)[:1200]
+        result["usable"] = bool(arrays) and any(n > 0 for n in arrays.values())
+    except Exception:
+        result["format"] = "unknown"
+        result["preview"] = body[:400].decode("utf-8", errors="replace")
+        result["usable"] = False
+    return result
+
+def main():
+    session = requests.Session()
+    results = []
+    for name, url in URLS:
+        print(f"\n--- Testing {name} ---")
+        try:
+            response = session.get(url, headers=HEADERS, timeout=(12, 35))
+            print("HTTP:", response.status_code, "| bytes:", len(response.content),
+                  "| type:", response.headers.get("Content-Type"))
+            item = inspect_response(name, url, response)
+            results.append(item)
+            print(json.dumps(item, ensure_ascii=False)[:3500])
+        except Exception as exc:
+            item = {"name": name, "url": url, "usable": False, "error": repr(exc)}
+            results.append(item)
+            print("FAILED:", repr(exc))
+
+    output = {
+        "tested_at_utc": datetime.now(timezone.utc).isoformat(),
+        "results": results,
+        "working_sources": [r["name"] for r in results if r.get("usable")],
     }
     with open("marketwatch-test-result.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    if count == 0:
-        raise RuntimeError("Workbook downloaded but contained no instrument rows.")
+        json.dump(output, f, ensure_ascii=False, indent=2)
+    print("\n=== SUMMARY ===")
+    print(json.dumps(output, ensure_ascii=False, indent=2))
+    if not output["working_sources"]:
+        raise RuntimeError("No tested TSETMC endpoint returned usable market data.")
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print("TEST FAILED:", str(exc), file=sys.stderr)
-        raise
+    main()
