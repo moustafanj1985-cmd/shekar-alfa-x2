@@ -419,7 +419,7 @@ async function load(){
  const attempts=[];
  async function getJson(url,label){
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),12000);
+  const timer=setTimeout(()=>controller.abort(),60000);
   try{
    const response=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
    if(!response.ok)throw new Error('HTTP '+response.status);
@@ -428,7 +428,7 @@ async function load(){
    attempts.push(label+': موفق');
    return data;
   }catch(error){
-   attempts.push(label+': '+(error.name==='AbortError'?'مهلت ۱۲ ثانیه‌ای تمام شد':(error.message||String(error))));
+   attempts.push(label+': '+(error.name==='AbortError'?'مهلت ۶۰ ثانیه‌ای تمام شد':(error.message||String(error))));
    throw error;
   }finally{clearTimeout(timer)}
  }
