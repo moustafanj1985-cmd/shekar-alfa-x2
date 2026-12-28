@@ -10,7 +10,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,19 +18,29 @@ jobs:
           python-version: "3.12"
       - name: Install HTTP client
         run: python -m pip install --disable-pip-version-check requests
-      - name: Test public Tindex stock candle route
+      - name: Test Tindex daily OHLC for market symbols
         run: |
           python - <<'PY'
-          import requests
-          url="https://tindex.app/_data/stock-market/symbol/%D9%88%D9%84%DB%8C%D8%B2/candles?range=1y&interval=daily"
-          headers={"Accept":"application/json","Origin":"https://tindex.app","Referer":"https://tindex.app/en/stocks/%D9%88%D9%84%DB%8C%D8%B2/chart/"}
-          r=requests.get(url,headers=headers,timeout=20)
-          print("HTTP",r.status_code,"BYTES",len(r.content))
-          print(r.text[:12000])
-          r.raise_for_status()
-          j=r.json()
-          if not j.get("success"): raise SystemExit("Tindex stock candle API returned unsuccessful response")
-          d=j.get("data") or {}
-          print("CANDLE_COUNT",d.get("count"),"SOURCE",d.get("source"),"KEYS",list(d.keys()))
-          if int(d.get("count") or 0)<50: raise SystemExit("Fewer than 50 daily OHLC candles")
+          import json, time, urllib.parse, requests
+          data=json.load(open("data/market.json",encoding="utf-8"))
+          symbols=[x.get("symbol") for x in data.get("market",[]) if x.get("symbol")][:10]
+          s=requests.Session()
+          ok=0
+          for symbol in symbols:
+            enc=urllib.parse.quote(symbol,safe="")
+            url=f"https://tindex.app/_data/stock-market/symbol/{enc}/candles?range=1y&interval=daily"
+            headers={"Accept":"application/json","Origin":"https://tindex.app","Referer":f"https://tindex.app/en/stocks/{enc}/chart/"}
+            start=time.time()
+            try:
+              r=s.get(url,headers=headers,timeout=12)
+              j=r.json() if r.status_code==200 else {}
+              d=j.get("data") or {}
+              n=min([len(d.get(k) or []) for k in ("t","o","h","l","c")],default=0)
+              complete=sum(1 for i in range(n) if all((d.get(k) or [])[i] not in (None,0) for k in ("o","h","l","c")))
+              print("SYMBOL",symbol,"HTTP",r.status_code,"SEC",round(time.time()-start,2),"COUNT",n,"COMPLETE",complete,"SOURCE",d.get("source"),"ERROR",j.get("message"))
+              if complete>=50: ok+=1
+            except Exception as e: print("ERROR",symbol,type(e).__name__,str(e)[:160])
+            time.sleep(.15)
+          print("SUMMARY",len(symbols),"tested",ok,"usable")
+          if ok==0: raise SystemExit("No usable candles for market symbols")
           PY
