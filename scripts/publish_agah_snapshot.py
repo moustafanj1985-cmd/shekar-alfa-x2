@@ -49,7 +49,7 @@ def get_tsetmc_candles(session, symbol, isin, limit=120):
     }
 
     search_url = base + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
-    search_response = session.get(search_url, headers=headers, timeout=18)
+    search_response = session.get(search_url, headers=headers, timeout=5)
     search_response.raise_for_status()
     search_payload = search_response.json()
     matches = search_payload.get("instrumentSearch") or []
@@ -63,7 +63,7 @@ def get_tsetmc_candles(session, symbol, isin, limit=120):
         raise RuntimeError("InsCode در پاسخ جستجوی TSETMC موجود نیست")
 
     chart_url = base + "/ClosingPrice/GetChartData/" + str(ins_code) + "/D"
-    chart_response = session.get(chart_url, headers=headers, timeout=22)
+    chart_response = session.get(chart_url, headers=headers, timeout=8)
     chart_response.raise_for_status()
     chart_payload = chart_response.json()
     records = chart_payload.get("closingPriceChartData") or []
