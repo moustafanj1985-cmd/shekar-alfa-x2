@@ -632,6 +632,25 @@ def main():
         tech["candleFresh"] = bool(candles and candles[-1].get("time") == market_date)
         tech["tradable"] = bool((row.get("status") or {}).get("isOkToTrade"))
         tech["technicalScreenPass"] = bool(tech["baseTechnicalPass"] and tech["candleFresh"] and tech["tradable"])
+        # Broad opportunity discovery is deliberately separate from strict confirmation.
+        tech["discoveryPass"] = bool(
+            tech.get("available") and tech["candleFresh"] and tech["tradable"]
+            and (tech.get("score") or 0) >= 60
+            and (tech.get("aboveSma20") or tech.get("macdBullish") or tech.get("weeklyTrendPass"))
+        )
+        tech["earlyWatchPass"] = bool(
+            tech.get("available") and tech["candleFresh"] and tech["tradable"]
+            and (tech.get("score") or 0) >= 45
+            and (tech.get("aboveSma20") or tech.get("macdBullish") or tech.get("weeklyTrendPass"))
+        )
+        tech["reversalPass"] = bool(
+            tech.get("available") and tech["candleFresh"] and tech["tradable"]
+            and tech.get("bullishCandle") and (tech.get("closeLocation") or 0) >= 0.65
+            and 35 <= (tech.get("rsi14") or 0) <= 58
+            and (tech.get("relativeVolume30") or 0) >= 1.2
+            and (tech.get("macdBullish") or tech.get("aboveSma20"))
+        )
+        tech["strictTechnicalPass"] = tech["technicalScreenPass"]
         tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
 
         technical_stats[isin] = tech
