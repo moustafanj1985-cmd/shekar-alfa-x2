@@ -5,13 +5,14 @@ on:
     paths:
       - ".github/workflows/free-market-refresh.yml"
       - "scripts/publish_agah_snapshot.py"
+      - "collector.py"
       - "index.html"
   workflow_dispatch:
   schedule:
     # Tehran market days: Saturday through Wednesday.
-    # UTC 05:45, 06:45, 07:45, 08:45 and 09:05 ~= 09:15 to 12:35 Tehran.
-    - cron: "45 5,6,7,8 * * 6,0-3"
-    - cron: "5 9 * * 6,0-3"
+    # Run every 15 minutes during the approximate 09:00-12:30 Tehran session.
+    # GitHub scheduled workflows are best-effort and may start late.
+    - cron: "*/15 5-9 * * 6,0-3"
 
 permissions:
   contents: write
@@ -47,14 +48,21 @@ jobs:
           INTRADAY_HISTORY_SESSIONS: "20"
         run: python scripts/publish_agah_snapshot.py
 
-      - name: Publish refreshed data to GitHub Pages
+      - name: Evaluate new X2 signals and send optional Telegram alerts
+        env:
+          TELEGRAM_ENABLED: "1"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -c "import collector; collector.evaluate_new_x2_signals()"
+
+      - name: Publish refreshed data and alert state to GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market.json data/daily-history.json data/collector-progress.json
+          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json data/monitoring-alerts.json
           if git diff --cached --quiet; then
-            echo "No data changes to publish."
+            echo "No data or alert-state changes to publish."
             exit 0
           fi
-          git commit -m "chore(data): refresh market snapshot"
+          git commit -m "chore(data): refresh market snapshot and X2 alert state"
           git push origin HEAD:main
