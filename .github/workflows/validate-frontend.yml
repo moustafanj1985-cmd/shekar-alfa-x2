@@ -20,3 +20,5 @@ jobs:
         run: python scripts/check_frontend_syntax.py
       - name: Check JavaScript syntax
         run: node --check /tmp/shekar-alfa-x2-inline.js
+      - name: Test intraday screening scenarios
+        run: node scripts/test_intraday_screening.js
