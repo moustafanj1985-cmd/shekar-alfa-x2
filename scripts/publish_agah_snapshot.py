@@ -1236,7 +1236,9 @@ def main():
         "counts": confirmation_days,
     }
 
-    sector_names = fetch_tsetmc_sector_names(session, screener)\n\n    output = {
+    sector_names = fetch_tsetmc_sector_names(session, screener)
+
+    output = {
         "source": "Agah public market API + Tindex chart proxy (TSETMC daily OHLC)",
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
