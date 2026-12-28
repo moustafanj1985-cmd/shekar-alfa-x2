@@ -397,8 +397,8 @@ async function scanIntradayUniverse(){
  }
  intradayScanRunning=false;button.disabled=false;button.textContent='اجرای دوباره غربال چندتایم‌فریمی';
  const passed=instruments.filter(x=>isTechnicalDiscovery(x)&&x.intraday?.timeframes?.['45m']?.available&&x.intraday.timeframes['45m'].pass&&x.intraday?.timeframes?.['15m']?.available&&x.intraday.timeframes['15m'].pass).length;
- $('filter').value='intradayAll';$('query').value='';$('industryFilter').value='';$('symbolFilter').innerHTML='<option value="">۲) ابتدا صنعت را انتخاب کن</option>';$('symbolFilter').disabled=true;
- status.textContent='غربال تمام شد: '+candidates.length+' فرصت برتر از '+allCandidates.length+' فرصت تکنیکال بررسی شدند؛ '+passed+' نماد هم‌زمان در ۴۵ و ۱۵ دقیقه تأیید شدند. همه '+candidates.length+' نماد بررسی‌شده نمایش داده می‌شوند؛ برای دیدن نمودارها روی ردیف هر نماد بزن. تایم ۵ دقیقه فقط تریگر زمان‌بندی ورود است.';
+  $('filter').value='intraday';
+  status.textContent='غربال تمام شد: '+candidates.length+' فرصت برتر از '+allCandidates.length+' فرصت تکنیکال بررسی شدند؛ '+passed+' نماد هر دو تایم‌فریم ۴۵ و ۱۵ دقیقه را تأیید کردند. فقط نمادهای تأییدشده نمایش داده می‌شوند؛ جست‌وجو و انتخاب صنعت/نماد فعلی حفظ شده است. تایم ۵ دقیقه فقط برای زمان‌بندی ورود استفاده می‌شود.';
  render();
 }
 function isTechnicalDiscovery(x){const t=x.technical||{};return t.discoveryPass===true||(t.available&&t.candleFresh&&t.tradable&&Number(t.score)>=60&&(t.aboveSma20||t.macdBullish||t.weeklyTrendPass))}
