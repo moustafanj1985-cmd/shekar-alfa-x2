@@ -86,10 +86,13 @@ def technical_analysis(candles):
     sma20 = sum(closes[-20:]) / 20
     sma50 = sum(closes[-50:]) / 50 if len(closes) >= 50 else None
     changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
-    gains = [max(x, 0) for x in changes[-14:]]
-    losses = [max(-x, 0) for x in changes[-14:]]
-    avg_gain = sum(gains) / 14
-    avg_loss = sum(losses) / 14
+    gains = [max(x, 0) for x in changes]
+    losses = [max(-x, 0) for x in changes]
+    avg_gain = sum(gains[:14]) / 14
+    avg_loss = sum(losses[:14]) / 14
+    for gain, loss in zip(gains[14:], losses[14:]):
+        avg_gain = (avg_gain * 13 + gain) / 14
+        avg_loss = (avg_loss * 13 + loss) / 14
     rsi = 100 if avg_loss == 0 else 100 - 100 / (1 + avg_gain / avg_loss)
     ema12, ema26 = ema(closes, 12), ema(closes, 26)
     macd_line = ema12 - ema26 if ema12 is not None and ema26 is not None else None
