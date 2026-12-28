@@ -27,6 +27,9 @@ STATUS_FILE = DATA / "collector-status.json"
 ALERT_STATE_FILE = DATA / "alert-state.json"
 PORT = int(os.environ.get("PORT", "8000"))
 REFRESH_SECONDS = max(60, int(os.environ.get("REFRESH_SECONDS", "180")))
+INTRADAY_ENABLED = os.environ.get("INTRADAY_ENABLED", "1") == "1"
+INTRADAY_MAX_SYMBOLS = max(1, min(40, int(os.environ.get("INTRADAY_MAX_SYMBOLS", "15"))))
+INTRADAY_HISTORY_SESSIONS = max(5, min(30, int(os.environ.get("INTRADAY_HISTORY_SESSIONS", "20"))))
 MAX_WATCHLIST = 40
 _refresh_lock = threading.Lock()
 _status_lock = threading.Lock()
@@ -236,6 +239,10 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print("Shekar Alfa X2 local server: http://localhost:%d" % PORT)
     print("Market refresh interval: %d seconds" % REFRESH_SECONDS)
+    print("Intraday TSETMC trades: %s | max symbols: %d | history sessions: %d" % (
+        "enabled" if INTRADAY_ENABLED else "disabled",
+        INTRADAY_MAX_SYMBOLS, INTRADAY_HISTORY_SESSIONS,
+    ))
     print("Telegram: %s" % ("enabled" if os.environ.get("TELEGRAM_ENABLED") == "1" else "disabled"))
     try:
         server.serve_forever()
