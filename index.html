@@ -29,7 +29,7 @@
 <h3 id="symbolDetailTitle">پرونده اختصاصی نماد</h3>
 <div class="row"><input id="chartSearch" list="chartSearchOptions" placeholder="جستجوی نماد یا نام شرکت" aria-label="جستجوی نماد برای پرونده اختصاصی"><datalist id="chartSearchOptions"></datalist><select id="chartSymbol"><option value="">ابتدا داده‌ها را دریافت کن</option></select><span id="chartSummary" class="muted">کندل روزانه و اندیکاتورها پس از دریافت سابقه نمایش داده می‌شوند.</span></div>
 <div id="priceChart" style="overflow:auto;margin-top:12px"></div>
-<div id="indicatorReadout" class="row muted"></div><div class="row" style="margin-top:10px"><button id="runIntraday" type="button" disabled>بررسی دستی تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه</button><span class="muted">پس از تأیید کندل روزانه و فقط با کلیک شما اجرا می‌شود.</span></div><div id="intradayReadout" class="row muted"></div><h4>حمایت‌ها و مقاومت‌های محاسبه‌شده</h4><div id="srReadout" class="muted">پس از دریافت کندل کامل OHLC نمایش داده می‌شود.</div>
+<div id="indicatorReadout" class="row muted"></div><div class="row" style="margin-top:10px"><button id="runIntraday" type="button" disabled>بررسی دستی تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه</button><span class="muted">پس از تأیید کندل روزانه و فقط با کلیک شما اجرا می‌شود.</span></div><div id="intradayReadout" class="row muted"></div><div id="intradayCharts" style="margin-top:12px"></div><h4>حمایت‌ها و مقاومت‌های محاسبه‌شده</h4><div id="srReadout" class="muted">پس از دریافت کندل کامل OHLC نمایش داده می‌شود.</div>
 </section>
 <section class="card"><h3>یادداشت فنی</h3><div id="diagnostic" class="muted">پس از اتصال، ساختار پاسخ API و فیلدهای شناسایی‌شده در این قسمت گزارش می‌شوند.</div></section>
 </main>
@@ -170,8 +170,9 @@ function analyzeBrowserIntraday(allBars,interval){
 }
 function renderIntradayReadout(x){
  const button=$('runIntraday');const dailyOk=isTechnicalDiscovery(x);const busy=Object.keys(intradayLoading).some(k=>k.startsWith(x.id+'_'));
- if(button){button.disabled=!dailyOk||busy;button.textContent=intradayLoading[x.id]?'در حال دریافت معاملات…':x.intraday?.timeframes?'به‌روزرسانی بررسی ۴۵، ۱۵ و ۵ دقیقه':'بررسی دستی تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه';}
- if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'بررسی درون‌روزی هنوز اجرا نشده است؛ برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه، دکمه بالا را بزن.':'ابتدا باید غربال تکنیکال روزانه این نماد تأیید شود.')+'</div>';return;}
+ if(button){button.disabled=!dailyOk||busy;button.textContent=busy?'در حال دریافت معاملات…':x.intraday?.timeframes?'به‌روزرسانی بررسی ۴۵، ۱۵ و ۵ دقیقه':'بررسی دستی تایم‌فریم‌های ۴۵، ۱۵ و ۵ دقیقه';}
+ const chartHost=$('intradayCharts');
+ if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">'+(dailyOk?'بررسی درون‌روزی هنوز اجرا نشده است؛ برای دریافت کندل‌های ۴۵، ۱۵ و ۵ دقیقه، دکمه بالا را بزن.':'ابتدا باید غربال تکنیکال روزانه این نماد تأیید شود.')+'</div>';if(chartHost)chartHost.innerHTML='';return;}
  const frames=x.intraday?.timeframes||{};
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
  const header=dailyOk?'نتیجه بررسی پس از عبور از فیلتر روزانه'+(x.intraday?.sessionStatus?' · '+x.intraday.sessionStatus:'')+(x.intraday?.source?' · منبع: '+x.intraday.source:''):'مرحله ۱: غربال تکنیکال روزانه هنوز تأیید نشده؛ بررسی ۴۵/۱۵/۵ دقیقه‌ای فعال نمی‌شود';
@@ -180,6 +181,15 @@ function renderIntradayReadout(x){
   const detail=!dailyOk?'ابتدا باید شروط کامل کندل روزانه تأیید شود':v?.reason||'هنوز برای این نماد دریافت نشده';
   return '<span class="stat" title="'+esc(detail)+'">'+label+'<b class="'+(dailyOk&&v?.pass?'ok':dailyOk&&v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(detail)+'</small></span>';
  }).join('')+'</div>';
+ const charts=labels.map(([key,label])=>{
+  const v=frames[key],bars=(v?.candles||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0).slice(-80);
+  if(!bars.length)return '<div class="notice"><b>نمودار '+label+'</b><p class="muted">کندل قابل نمایش دریافت نشده'+(v?.reason?'؛ '+esc(v.reason):'')+'</p></div>';
+  const W=900,H=210,p=24,lo=Math.min(...bars.map(b=>Number(b.low))),hi=Math.max(...bars.map(b=>Number(b.high))),pad=(hi-lo||1)*.08,min=lo-pad,max=hi+pad,span=max-min||1;
+  const X=i=>p+i*(W-2*p)/Math.max(1,bars.length-1),Y=n=>H-p-(Number(n)-min)/span*(H-2*p);
+  const shapes=bars.map((b,i)=>{const xx=X(i),up=Number(b.close)>=Number(b.open),color=up?'#55dda8':'#ff8997',yo=Y(b.open),yc=Y(b.close);return '<g stroke="'+color+'" fill="'+color+'"><line x1="'+xx+'" x2="'+xx+'" y1="'+Y(b.high)+'" y2="'+Y(b.low)+'" stroke-width="1.5"/><rect x="'+(xx-3)+'" y="'+Math.min(yo,yc)+'" width="6" height="'+Math.max(1,Math.abs(yc-yo))+'"/></g>'}).join('');
+  return '<div class="notice" style="margin-top:10px"><b>نمودار کندل '+label+'</b><span class="muted"> | '+bars.length+' کندل کامل | آخرین: '+esc(String(bars[bars.length-1].time||''))+' | قیمت: '+fmt(bars[bars.length-1].close)+' ریال</span><div style="overflow-x:auto;margin-top:8px"><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:650px;background:#0d1726;border-radius:8px"><g stroke="#34445c" stroke-dasharray="3 5"><line x1="'+p+'" x2="'+(W-p)+'" y1="'+(H/2)+'" y2="'+(H/2)+'"/></g>'+shapes+'</svg></div></div>';
+ }).join('');
+ if(chartHost)chartHost.innerHTML=charts;
 }
 async function loadIntradayForSelected(x,requestId,quiet=false,force=false){
  if(!isTechnicalDiscovery(x)){if(!quiet)renderIntradayReadout(x);return}
