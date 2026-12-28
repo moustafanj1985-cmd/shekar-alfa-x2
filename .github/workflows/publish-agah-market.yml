@@ -1,24 +1,30 @@
 name: Publish Agah market snapshot
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - "scripts/publish_agah_snapshot.py"
-      - "data/candles/**"
-      - "data/candles-status.json"
-      - "data/indices.json"
+      - "collector.py"
       - ".github/workflows/publish-agah-market.yml"
   schedule:
-    - cron: "*/5 * * * *"
+    # Tehran market days: Saturday through Wednesday, every 15 minutes.
+    # 09:00 through 12:30 Tehran time (UTC+3:30).
+    - cron: "30,45 5 * * 6,0-3"
+    - cron: "*/15 6-8 * * 6,0-3"
+    - cron: "0 9 * * 6,0-3"
   workflow_run:
     workflows: ["Publish daily Tindex OHLC cache"]
     types: [completed]
+
 permissions:
   contents: write
+
 concurrency:
   group: agah-market-snapshot
   cancel-in-progress: false
+
 jobs:
   publish:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
@@ -28,45 +34,114 @@ jobs:
       INTRADAY_ENABLED: "1"
       INTRADAY_MAX_SYMBOLS: "15"
       INTRADAY_HISTORY_SESSIONS: "20"
+      CACHE_VERSION: "v1"
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: main
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install fetch client
-        run: python -m pip install --disable-pip-version-check curl_cffi
-      - name: Restore TSETMC intraday trade cache
-        uses: actions/cache@v4
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install collector dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Restore TSETMC intraday trade cache (versioned)
+        id: cache-restore
+        uses: actions/cache/restore@v4
         with:
           path: data/intraday-cache
-          key: tsetmc-intraday-${{ runner.os }}-${{ github.run_id }}
+          key: tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
-            tsetmc-intraday-${{ runner.os }}-
+            tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-
+
+      - name: Probe Agah API with exact curl_cffi request path (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python - <<'PY'
+          from curl_cffi import requests
+
+          url = "https://research.agah.com/backend/market/instrumentInfo"
+          headers = {
+              "Accept": "application/json, text/plain, */*",
+              "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
+              "Referer": "https://research.agah.com/",
+              "Origin": "https://research.agah.com",
+          }
+          session = requests.Session(impersonate="chrome")
+          try:
+              resp = session.get(url, headers=headers, timeout=30)
+              print("AGAH_HTTP_STATUS:", resp.status_code, flush=True)
+              print("AGAH_CONTENT_TYPE:", resp.headers.get("content-type"), flush=True)
+              print("AGAH_RESPONSE_BYTES:", len(resp.content), flush=True)
+              body = resp.text or ""
+              print("AGAH_RESPONSE_HEAD:", body[:400].replace("\n", " "), flush=True)
+              try:
+                  payload = resp.json()
+                  if isinstance(payload, dict):
+                      data = payload.get("data")
+                      print("AGAH_JSON_KEYS:", list(payload.keys()), flush=True)
+                      print("AGAH_IS_SUCCESS:", payload.get("isSuccess"), flush=True)
+                      print("AGAH_DATA_TYPE:", type(data).__name__, flush=True)
+                      if isinstance(data, list):
+                          print("AGAH_DATA_LEN:", len(data), flush=True)
+                      elif isinstance(data, dict):
+                          print("AGAH_DATA_KEYS:", list(data.keys())[:30], flush=True)
+                  else:
+                      print("AGAH_JSON_TYPE:", type(payload).__name__, flush=True)
+              except Exception as exc:
+                  print("AGAH_JSON_PARSE_ERROR:", type(exc).__name__, str(exc)[:300], flush=True)
+          except Exception as exc:
+              print("AGAH_TRANSPORT_ERROR:", type(exc).__name__, str(exc)[:500], flush=True)
+              raise
+          PY
+
       - name: Fetch and validate public market data
         run: python scripts/publish_agah_snapshot.py
-      - name: Commit snapshot when changed
+
+      - name: Save TSETMC intraday trade cache (versioned)
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: data/intraday-cache
+          key: tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ github.run_id }}
+
+      - name: Evaluate new X2 signals and send optional Telegram alerts
+        env:
+          TELEGRAM_ENABLED: "1"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -c "import collector; collector.evaluate_new_x2_signals()"
+
+      - name: Commit snapshot and alert state when changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market.json data/daily-history.json
+          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json
           if git diff --cached --quiet; then
             echo "Snapshot unchanged; no commit needed."
-          else
-            git commit -m "Update Agah market snapshot"
-            # Rebase over any concurrent website/code commits before publishing.
-            for attempt in 1 2 3; do
-              git pull --rebase origin main
-              if git push origin main; then
+            exit 0
+          fi
+          git commit -m "Update Agah market snapshot and X2 alert state"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main; then
+              if git push origin HEAD:main; then
                 echo "Snapshot published successfully."
                 exit 0
               fi
-              echo "Push attempt $attempt failed; retrying after fetching latest main."
-              sleep 3
-            done
-            echo "Could not publish snapshot after 3 attempts."
-            exit 1
-          fi
+            else
+              echo "Rebase failed on attempt $attempt; aborting rebase before retry."
+              git rebase --abort || true
+            fi
+            echo "Publish attempt $attempt failed; retrying after fetching latest main."
+            sleep 3
+          done
+          echo "Could not publish snapshot after 3 attempts."
+          exit 1
