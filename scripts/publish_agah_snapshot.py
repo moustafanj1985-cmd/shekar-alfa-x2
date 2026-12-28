@@ -480,6 +480,9 @@ def main():
         except Exception as exc:
             detail_stats[isin] = {"error": str(exc)}
 
+    trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
+    market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
+
     # Load the daily OHLC cache populated by the separate Tindex history workflow.
     candles_by_isin = {}
     technical_stats = {}
@@ -498,6 +501,8 @@ def main():
             indices_data = json.loads(indices_path.read_text(encoding="utf-8"))
         except Exception:
             indices_data = {}
+    if indices_data.get("marketDate") != market_date:
+        indices_data = {}
     market_context = build_market_context(indices_data)
     screener_by_isin, sector_peer_stats, sector_index_stats = build_sector_context(market, screener, indices_data)
 
@@ -510,7 +515,8 @@ def main():
         if candle_path.exists():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
-                candles = payload.get("candles") or []
+                if payload.get("marketDate") == market_date:
+                    candles = payload.get("candles") or []
             except Exception:
                 candles = []
         candles_by_isin[isin] = candles
@@ -532,9 +538,6 @@ def main():
         support_resistance_by_isin[isin] = support_resistance(candles)
 
     fetched_at = datetime.now(timezone.utc).isoformat()
-    trade_dates = [str(row.get("LastTradeDateTime", ""))[:10] for row in screener if row.get("LastTradeDateTime")]
-    market_date = max(trade_dates) if trade_dates else datetime.now().date().isoformat()
-
     history_path = Path("data/daily-history.json")
     if history_path.exists():
         try:
