@@ -70,7 +70,7 @@ jobs:
               print("AGAH_HTTP_STATUS:", response.status_code, flush=True)
               print("AGAH_CONTENT_TYPE:", response.headers.get("content-type"), flush=True)
               print("AGAH_RESPONSE_LENGTH:", len(response.content), flush=True)
-              print("AGAH_RESPONSE_HEAD:", response.text[:600].replace("\\n", " "), flush=True)
+              print("AGAH_RESPONSE_HEAD:", response.text[:600].replace("\n", " "), flush=True)
               response.raise_for_status()
           except Exception as exc:
               print("AGAH_DIAGNOSTIC_ERROR:", type(exc).__name__, str(exc)[:500], flush=True)
