@@ -1,0 +1,20 @@
+name: Validate frontend JavaScript
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "scripts/check_frontend_syntax.py"
+      - ".github/workflows/validate-frontend.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract inline JavaScript
+        run: python scripts/check_frontend_syntax.py
+      - name: Check JavaScript syntax
+        run: node --check /tmp/shekar-alfa-x2-inline.js
