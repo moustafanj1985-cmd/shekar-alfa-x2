@@ -320,7 +320,10 @@ def technical_analysis(candles, relative_volume=None):
     adx_points = 10 if adx is not None and adx >= 20 else 0
     score = trend_points + structure_points + momentum_points + volume_points + candle_points + adx_points
     trend_ok = last > sma20 and sma20 > sma50
-    technical_pass = trend_ok and score >= 60
+    macd_bullish = macd_line is not None and signal is not None and macd_line > signal
+    momentum_ok = 45 <= rsi <= 70
+    trend_strength_ok = adx is not None and adx >= 18
+    technical_pass = trend_ok and score >= 70 and macd_bullish and momentum_ok and trend_strength_ok
     final_pass = technical_pass and score >= 75 and last > sma50 and entry_trigger and weekly_trend_pass
     return {
         "available": True, "candleCount": len(bars), "lastClose": last,
