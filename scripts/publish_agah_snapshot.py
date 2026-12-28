@@ -173,7 +173,7 @@ def technical_analysis(candles, relative_volume=None):
                                      for k in ("open", "high", "low", "close"))
             and c["low"] <= min(c["open"], c["close"]) <= max(c["open"], c["close"]) <= c["high"]]
     if len(bars) < 50:
-        return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLCV لازم است"}
+        return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLC لازم است"}
     closes = [float(c["close"]) for c in bars]
     vols = [float(c["volume"]) for c in bars]
     lastbar = bars[-1]
