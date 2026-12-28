@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: free-market-refresh
+  group: agah-market-snapshot
   cancel-in-progress: false
 
 jobs:
@@ -45,32 +45,46 @@ jobs:
 
       - name: Diagnose Agah network response (manual runs only)
         if: github.event_name == 'workflow_dispatch'
-        shell: bash
         run: |
-          set +e
-          echo "=== GitHub Actions egress IP ==="
-          curl -sS --max-time 10 https://api.ipify.org || true
-          echo
-          echo "=== Agah market endpoint probe ==="
-          tmp_body="$(mktemp)"
-          tmp_headers="$(mktemp)"
-          status="$(curl -sS --max-time 25 -D "$tmp_headers" -o "$tmp_body" -w '%{http_code}' \
-            -H 'Accept: application/json, text/plain, */*' \
-            -H 'Accept-Language: fa-IR,fa;q=0.9,en;q=0.8' \
-            -H 'Referer: https://research.agah.com/' \
-            -H 'Origin: https://research.agah.com' \
-            'https://research.agah.com/backend/market/instrumentInfo')"
-          rc=$?
-          echo "curl_exit=$rc http_status=${status:-unavailable}"
-          grep -iE '^(content-type|content-length|server|cf-ray):' "$tmp_headers" | tail -n 10 || true
-          echo "body_bytes=$(wc -c < "$tmp_body" | tr -d ' ')"
-          echo "body_preview:"
-          head -c 600 "$tmp_body" | tr '\n' ' '
-          echo
-          rm -f "$tmp_body" "$tmp_headers"
-          if [ "$rc" -ne 0 ]; then
-            echo "Agah diagnostic request failed at transport level."
-          fi
+          python - <<'PY'
+          from curl_cffi import requests
+
+          session = requests.Session(impersonate="chrome")
+          headers = {
+              "Accept": "application/json, text/plain, */*",
+              "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8",
+              "Referer": "https://research.agah.com/",
+              "Origin": "https://research.agah.com",
+          }
+
+          try:
+              ip = session.get("https://api.ipify.org", timeout=15)
+              print("GITHUB_ACTIONS_EGRESS_IP_STATUS:", ip.status_code, flush=True)
+              print("GITHUB_ACTIONS_EGRESS_IP:", ip.text[:100], flush=True)
+
+              response = session.get(
+                  "https://research.agah.com/backend/market/instrumentInfo",
+                  headers=headers,
+                  timeout=25,
+              )
+              print("AGAH_HTTP_STATUS:", response.status_code, flush=True)
+              print("AGAH_CONTENT_TYPE:", response.headers.get("content-type"), flush=True)
+              print("AGAH_RESPONSE_LENGTH:", len(response.content), flush=True)
+              print("AGAH_RESPONSE_HEAD:", response.text[:600].replace("\\n", " "), flush=True)
+              response.raise_for_status()
+          except Exception as exc:
+              print("AGAH_DIAGNOSTIC_ERROR:", type(exc).__name__, str(exc)[:500], flush=True)
+              raise
+          PY
+
+      - name: Restore and save TSETMC intraday trade cache
+        uses: actions/cache@v4
+        with:
+          path: data/intraday-cache
+          key: tsetmc-intraday-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            tsetmc-intraday-${{ runner.os }}-${{ github.ref_name }}-
+            tsetmc-intraday-${{ runner.os }}-
 
       - name: Collect and validate market snapshot
         env:
