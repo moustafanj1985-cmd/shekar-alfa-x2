@@ -5,3 +5,4 @@ data/alert-state.json
 data/collector-status.json
 __pycache__/
 *.py[cod]
+data/intraday-cache/
