@@ -866,6 +866,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   const typed=normalize(input.value);
   if(!typed)return;
   const catalog=Array.isArray(window.__x2InstrumentCatalog)?window.__x2InstrumentCatalog:[];
+  if(!catalog.length){
+   status.textContent='فهرست نمادهای بازار هنوز بارگذاری نشده؛ چند لحظه بعد دوباره تلاش کن.';
+   return;
+  }
   const q=typed.toLocaleLowerCase('fa');
   const matches=catalog.filter(x=>[x.symbol,x.company,x.id].some(v=>normalize(v).toLocaleLowerCase('fa')===q));
   const partial=matches.length?matches:catalog.filter(x=>[x.symbol,x.company,x.id].some(v=>normalize(v).toLocaleLowerCase('fa').includes(q)));
