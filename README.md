@@ -112,3 +112,14 @@ python collector.py
 ### Optional Agah proxy (GitHub Actions)
 
 The market collector and endpoint probe support an optional repository secret named `MARKET_PROXY_URL`. To enable it, open **Settings → Secrets and variables → Actions → New repository secret**, set the name to `MARKET_PROXY_URL`, and enter a trusted proxy URL supplied by your provider (for example, an authenticated `http://` or `https://` URL, or a supported `socks5://` / `socks5h://` URL). The workflow uses the proxy for both the Agah diagnostic probe and market collection. If the secret is absent or empty, it continues with a direct connection. Do not use anonymous/free proxies or commit proxy credentials to the repository. The URL and credentials are not printed in workflow logs.
+
+## آزمایشگاه تحلیل هوشمند (شاخه آزمایشی)
+
+- از پیوند «آزمایشگاه تحلیل هوشمند» در داشبورد وارد `analysis.html` شوید.
+- رتبه‌بندی بنیادی از EPS گزارش‌شده، P/E نسبت به میانگین صنعت و ROE استفاده می‌کند. رتبه‌بندی جریان پول از خالص جریان پول حقیقی، قدرت خریدار، حجم نسبی ۳۰روزه و پنجره تأیید چندروزه فقط وقتی داده سه‌روزه کامل باشد استفاده می‌کند.
+- تکنیکال فقط وقتی در امتیاز ترکیبی وزن می‌گیرد که داده کندلی تازه باشد؛ کندل قدیمی یا ناقص امتیاز تکنیکال را از ترکیب حذف می‌کند.
+- ماشین‌حساب EPS فوروارد با مفروضات دستی فروش سالانه (میلیارد ریال)، حاشیه سود، تعداد سهام (میلیون سهم)، رشد فروش و تغییر حاشیه سود کار می‌کند. این برآورد سناریویی است و جایگزین پیش‌بینی رسمی شرکت یا تحلیلگر نیست.
+- محاسبه‌گر NAV با ورود NAV هر واحد و قیمت بازار، حباب/تخفیف را محاسبه می‌کند. NAV خودکار هنوز به منبع رسمی صندوق متصل نشده است.
+- برای سنجش عملکرد، صفحه باید در روزهای معاملاتی باز شود تا snapshot قیمت‌های پایانی و ۱۰۰ نامزد برتر روز ذخیره شود. پس از جمع‌شدن داده‌های آینده، بازده ۱، ۵ و ۲۰ جلسه‌ای و درصد معاملات مثبت نمایش داده می‌شود. داده‌ها در localStorage همان مرورگر ذخیره می‌شوند و بین دستگاه‌ها همگام نیستند.
+- از دکمه پشتیبان‌گیری برای خروجی JSON تاریخچه، سناریوهای EPS و NAV استفاده کنید.
+- این قابلیت‌ها در شاخه آزمایشی `feature/fibo-intelligence-layer` توسعه داده شده‌اند و تا بازبینی و ادغام Pull Request وارد نسخه اصلی نمی‌شوند.
