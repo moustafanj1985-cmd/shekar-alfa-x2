@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "scripts/publish_agah_snapshot.py"
+      - "scripts/probe_mofid_candles.py"
       - "collector.py"
       - ".github/workflows/publish-agah-market.yml"
   schedule:
@@ -61,6 +62,10 @@ jobs:
           key: tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             tsetmc-intraday-${{ env.CACHE_VERSION }}-${{ runner.os }}-
+
+      - name: Probe Mofid public intraday candles for Folad (manual and push runs)
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        run: python scripts/probe_mofid_candles.py
 
       - name: Probe all Agah endpoints in one curl_cffi session (manual and push runs)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
