@@ -28,7 +28,7 @@ def create_session():
     import os
     from urllib.parse import urlsplit
 
-    session = create_session()
+    session = requests.Session(impersonate="chrome")
     proxy_url = os.environ.get("MARKET_PROXY_URL", "").strip()
     if proxy_url:
         parsed = urlsplit(proxy_url)
@@ -43,7 +43,7 @@ def create_session():
 
 
 def main():
-    session = requests.Session(impersonate="chrome")
+    session = create_session()
     try:
         landing = session.get("https://research.agah.com/", headers=HEADERS, timeout=30)
         print("AGAH_LANDING_STATUS:", landing.status_code, flush=True)

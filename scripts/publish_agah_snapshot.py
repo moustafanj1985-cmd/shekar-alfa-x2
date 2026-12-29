@@ -900,53 +900,97 @@ def main():
     screener_meta = get_json(session, "screener_meta", URLS["screener_meta"])
     screener_rows = get_json(session, "screener_data", URLS["screener_data"])
 
-    if not isinstance(market, list) or len(market) < 500:
-        sample = market[:2] if isinstance(market, list) else str(market)[:800]
-        previous = {}
-        try:
-            if OUT.exists():
-                old_snapshot = json.loads(OUT.read_text(encoding="utf-8"))
-                previous = {
-                    "exists": True,
-                    "marketDate": old_snapshot.get("marketDate"),
-                    "fetchedAtUtc": old_snapshot.get("fetchedAtUtc"),
-                    "marketCount": len(old_snapshot.get("market") or []),
-                }
-            else:
-                previous = {"exists": False}
-        except Exception as exc:
-            previous = {"exists": True, "metadataReadError": type(exc).__name__}
-        print(
-            "MARKET_VALIDATION_FAILED "
-            f"type={type(market).__name__} "
-            f"rows={len(market) if isinstance(market, list) else 'n/a'} "
-            f"raw_type={type(market_raw).__name__} "
-            f"sample={str(sample)[:1000]!r}",
-            flush=True,
-        )
-        print("PREVIOUS_MARKET_SNAPSHOT_PRESERVED:", json.dumps(previous, ensure_ascii=False), flush=True)
-        raise RuntimeError(
-            f"Unexpected market row count: {len(market) if isinstance(market, list) else type(market).__name__}; "
-            "previous data/market.json was not modified"
-        )
     if not isinstance(summary, dict) or not isinstance(catalog, list):
         raise RuntimeError("Unexpected summary or catalog schema")
     if not isinstance(screener_meta, dict) or not isinstance(screener_meta.get("columns"), list) or not isinstance(screener_rows, list):
         raise RuntimeError("Unexpected stock screener schema")
-    write_progress("market_received", 15, message="داده تابلو و غربالگر دریافت شد")
 
     column_names = {str(c["id"]): c["name"] for c in screener_meta["columns"] if "id" in c and "name" in c}
     screen_fields = {
-        "Symbol", "CompanyName", "InstrumentIsin", "IndustryCode", "SectorCode", "PToE", "Eps", "Roe",
+        "Symbol", "CompanyName", "Icon", "InstrumentIsin", "IndustryCode", "SectorCode", "PToE", "Eps", "Roe",
         "IndividualBuyMinusSellPerCapital", "IndividualBuyPerCapita", "IndividualSellPerCapita",
         "CustomerPowerByFormula", "SuspiciousValue", "MaximumCashFlow", "LastPrice", "TradeQuantity", "TradeCapital", "TradeCount",
-        "ReturnOf30DaysAgo", "ReturnOf365DaysAgo", "LastTradeDateTime",
+        "ReturnOf30DaysAgo", "ReturnOf365DaysAgo", "LastTradeDateTime", "IsOkToTrade", "MarketName",
+        "MarketPositionName", "MarketPositionColor", "ShortStatusTitle", "LastPriceChangePercent",
+        "LastPriceChangePercent2", "ClosingPriceToday", "ClosingPriceToday2", "ClosingPriceTodayChangePercent",
+        "ClosingPriceTodayChangePercent2", "FirstPrice", "MinPrice", "MaxPrice", "Affect",
+        "SellBuyQueueValue", "SellBuyQueueVolume", "SellBuyQueueType", "OwnershipChangePercentage",
+        "MarketCapital", "FloatingStockCapital", "FloatingStocksPercent",
     }
     screener = [
         {column_names.get(str(k), str(k)): v for k, v in row.items()
          if column_names.get(str(k), str(k)) in screen_fields}
         for row in screener_rows if isinstance(row, dict)
     ]
+    if len(screener) < 500:
+        raise RuntimeError(f"Unexpected screener row count: {len(screener)}")
+
+    # Determine the consensus trading date before choosing the market source.
+
+    market_source = "Agah market/instrumentInfo"
+    if not isinstance(market, list) or len(market) < 500:
+        # Fallback from the independent Agah screener endpoint. Accept only
+        # same-session, explicitly tradable rows with real price and volume.
+        fallback = []
+        for row in screener:
+            isin = str(row.get("InstrumentIsin") or "").strip()
+            symbol = str(row.get("Symbol") or "").strip()
+            row_date = str(row.get("LastTradeDateTime") or "")[:10]
+            tradable = row.get("IsOkToTrade") is True or str(row.get("IsOkToTrade")).lower() in ("1", "true")
+            try:
+                price = float(row.get("LastPrice") or 0)
+                volume = float(row.get("TradeQuantity") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not isin or not symbol or row_date != market_date or not tradable or price <= 0 or volume <= 0:
+                continue
+            market_name = str(row.get("MarketName") or row.get("MarketPositionName") or "").strip()
+            if not market_name:
+                market_name = "بورس" if isin.startswith("IRO1") else ("فرابورس" if isin.startswith("IRO3") else "نامشخص")
+            def as_number(*keys):
+                for key in keys:
+                    value = row.get(key)
+                    try:
+                        if value is not None and value != "":
+                            return float(value)
+                    except (TypeError, ValueError):
+                        pass
+                return None
+            fallback.append({
+                "instrumentIsin": isin, "symbol": symbol,
+                "companyName": row.get("CompanyName"), "pageUrl": "/stock/" + isin,
+                "icon": row.get("Icon"), "marketPositionColor": row.get("MarketPositionColor") or "",
+                "marketName": market_name, "lastPrice": price,
+                "lastPriceChangePercent": as_number("LastPriceChangePercent", "LastPriceChangePercent2"),
+                "closingPriceToday": as_number("ClosingPriceToday", "ClosingPriceToday2") or price,
+                "closingPriceTodayChangePercent": as_number("ClosingPriceTodayChangePercent", "ClosingPriceTodayChangePercent2"),
+                "firstPrice": as_number("FirstPrice"), "minPrice": as_number("MinPrice"), "maxPrice": as_number("MaxPrice"),
+                "affect": as_number("Affect"), "suspiciousValue": as_number("SuspiciousValue"),
+                "tradeCapital": as_number("TradeCapital"), "tradeQuantity": volume,
+                "tradeCount": as_number("TradeCount"), "ownershipChangePercentage": as_number("OwnershipChangePercentage"),
+                "marketCapital": as_number("MarketCapital"), "floatingStockCapital": as_number("FloatingStockCapital"),
+                "floatingStocksPercent": as_number("FloatingStocksPercent"),
+                "maximumCashFlow": as_number("MaximumCashFlow"),
+                "individualBuyPerCapita": as_number("IndividualBuyPerCapita"),
+                "individualSellPerCapita": as_number("IndividualSellPerCapita"),
+                "individualBuyMinusSellPerCapital": as_number("IndividualBuyMinusSellPerCapital"),
+                "customerPowerByFormula": as_number("CustomerPowerByFormula"),
+                "queueValue": as_number("SellBuyQueueValue"), "queueVolume": as_number("SellBuyQueueVolume"),
+                "queueType": row.get("SellBuyQueueType"),
+                "status": {"shortStatusTitle": row.get("ShortStatusTitle") or "",
+                           "isOkToTrade": True, "title": row.get("ShortStatusTitle") or "مجاز",
+                           "color": "Green"},
+            })
+        if len(fallback) < 500:
+            raise RuntimeError(
+                f"Market endpoint returned {len(market) if isinstance(market, list) else 'invalid'} rows; "
+                f"validated same-date tradable screener fallback has only {len(fallback)} rows; "
+                "previous snapshot preserved"
+            )
+        market = fallback
+        market_source = "Agah stockScreener/data fallback (same-date tradable rows)"
+        print(f"MARKET_FALLBACK_ACCEPTED rows={len(market)} marketDate={market_date}", flush=True)
+    write_progress("market_received", 15, message="داده تابلو و غربالگر دریافت شد")
 
     counts = {}
     for row in market:
@@ -1333,7 +1377,8 @@ def main():
     sector_names = fetch_tsetmc_sector_names(session, screener)
 
     output = {
-        "source": "Agah public market API + Tindex chart proxy (TSETMC daily OHLC)",
+        "source": market_source + " + Tindex chart proxy (TSETMC daily OHLC)",
+        "marketSource": market_source,
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
         "dailyHistoryDates": [d.get("date") for d in days],
@@ -1373,6 +1418,12 @@ def main():
     temp_output = OUT.with_suffix(OUT.suffix + ".tmp")
     temp_output.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     temp_output.replace(OUT)
+    status_path = Path("data/source-status.json")
+    status_path.write_text(json.dumps({
+        "status": "success", "lastAttemptAtUtc": fetched_at,
+        "lastSuccessAtUtc": fetched_at, "lastSuccessMarketDate": market_date,
+        "marketSource": market_source, "marketCount": len(market), "error": None,
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     write_progress("complete", 100, len(output["market"]), len(output["market"]), "market.json با موفقیت و با داده معتبر بروزرسانی شد")
     print(json.dumps({
         "ok": True,
@@ -1410,5 +1461,22 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
+        # Record failed attempts independently; never replace the last good market snapshot.
+        try:
+            old_snapshot = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+            status_path = Path("data/source-status.json")
+            old_status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            status_path.write_text(json.dumps({
+                "status": "failed",
+                "lastAttemptAtUtc": datetime.now(timezone.utc).isoformat(),
+                "lastSuccessAtUtc": old_status.get("lastSuccessAtUtc") or old_snapshot.get("fetchedAtUtc"),
+                "lastSuccessMarketDate": old_status.get("lastSuccessMarketDate") or old_snapshot.get("marketDate"),
+                "marketSource": old_status.get("marketSource") or old_snapshot.get("marketSource") or old_snapshot.get("source"),
+                "marketCount": len(old_snapshot.get("market") or []),
+                "error": str(exc)[:500],
+            }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        except Exception as status_exc:
+            print("SOURCE_STATUS_WRITE_ERROR:", type(status_exc).__name__, str(status_exc)[:200], file=sys.stderr)
         print(f"ERROR: {exc}", file=sys.stderr)
         raise

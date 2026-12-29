@@ -532,8 +532,24 @@ async function load(){
   $('connection').textContent='دریافت موفق؛ '+fmt(arr.length)+' نماد | منبع: '+(attempts.at(-1)||'GitHub');
   $('connection').className='ok';
   const fetchedAt=new Date(data.fetchedAtUtc),ageMinutes=Math.max(0,Math.floor((Date.now()-fetchedAt.getTime())/60000));
-  $('updated').textContent='آخرین برداشت منبع: '+fetchedAt.toLocaleString('fa-IR')+' | '+fmt(ageMinutes)+' دقیقه قبل';
-  if(ageMinutes>10){$('connection').textContent='داده نمایش داده شد؛ آخرین برداشت منبع بیش از ۱۰ دقیقه تأخیر دارد';$('connection').className='warn'}
+  let sourceStatus=null;
+  try{
+   const sr=await fetch(new URL('data/source-status.json?t='+Date.now(),document.baseURI).href,{cache:'no-store'});
+   if(sr.ok)sourceStatus=await sr.json();
+  }catch(_){}
+  const lastSuccess=sourceStatus?.lastSuccessAtUtc?new Date(sourceStatus.lastSuccessAtUtc):fetchedAt;
+  const successAge=Math.max(0,Math.floor((Date.now()-lastSuccess.getTime())/60000));
+  const attemptAt=sourceStatus?.lastAttemptAtUtc?new Date(sourceStatus.lastAttemptAtUtc):null;
+  $('updated').textContent='آخرین دریافت موفق: '+lastSuccess.toLocaleString('fa-IR')+' | '+fmt(successAge)+' دقیقه قبل'+(attemptAt?' | آخرین تلاش: '+attemptAt.toLocaleString('fa-IR'):'');
+  if(successAge>10){
+   $('connection').textContent=sourceStatus?.status==='failed'
+    ?'داده قدیمی نمایش داده شد؛ آخرین تلاش دریافت ناموفق بوده است'+(sourceStatus.error?' | '+sourceStatus.error:'')
+    :'داده نمایش داده شد؛ آخرین دریافت موفق بیش از ۱۰ دقیقه تأخیر دارد';
+   $('connection').className='warn';
+  }else if(sourceStatus?.status==='failed'){
+   $('connection').textContent='آخرین دریافت موفق تازه است؛ اما آخرین تلاش منبع ناموفق بوده است';
+   $('connection').className='warn';
+  }
   $('clock').textContent=new Date().toLocaleTimeString('fa-IR');
   const idx=data.summary?.bourseIndexToday||{};
   $('marketInfo').textContent='نمادهای تابلو: '+arr.length+' | بورس: '+(data.marketDistribution?.['بورس']||0)+' | فرابورس: '+(data.marketDistribution?.['فرابورس']||0)+' | شاخص کل: '+fmt(idx.last)+' ('+fmt(idx.change)+') | وضعیت روند شاخص‌ها: '+(data.marketContext?.regime||'داده ناکافی')+' | خالص جریان پول حقیقی کل: '+fmt(data.summary?.cashFlow);

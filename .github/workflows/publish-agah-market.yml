@@ -87,7 +87,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json
+          git add data/market.json data/daily-history.json data/collector-progress.json data/alert-state.json data/source-status.json
           if git diff --cached --quiet; then
             echo "Snapshot unchanged; no commit needed."
             exit 0
@@ -108,4 +108,34 @@ jobs:
             sleep 3
           done
           echo "Could not publish snapshot after 3 attempts."
+          exit 1
+
+      - name: Publish source failure status without touching the last good snapshot
+        if: always()
+        run: |
+          if [ ! -f data/source-status.json ]; then
+            echo "No source status file was produced."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/source-status.json
+          if git diff --cached --quiet; then
+            echo "Source status unchanged."
+            exit 0
+          fi
+          git commit -m "Update market source status"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if git rebase origin/main; then
+              if git push origin HEAD:main; then
+                echo "Source status published."
+                exit 0
+              fi
+            else
+              git rebase --abort || true
+            fi
+            sleep 3
+          done
+          echo "Could not publish source status."
           exit 1
