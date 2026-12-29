@@ -1,5 +1,12 @@
 (function(){
  'use strict';
+<style>
+#watchlistDetails .x2-watch-strip{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;overflow-y:hidden;padding:5px 1px 10px;margin:4px 0 8px;white-space:nowrap;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
+#watchlistDetails .x2-watch-tab{flex:0 0 auto;min-width:76px;width:auto;min-height:42px;padding:7px 15px;border:1px solid #52647a;border-radius:22px;background:#26374b;color:#edf3fb;scroll-snap-align:center}
+#watchlistDetails .x2-watch-tab.active{background:#2677b9;border-color:#8bc9ff;box-shadow:inset 0 -3px 0 #b5ddff}
+#watchlistDetails .x2-watch-card{margin-top:7px}
+#watchlistDetails .x2-watch-card [data-watch-toggle]{display:none}
+</style>
  const $=id=>document.getElementById(id);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const fmt=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('fa-IR',{maximumFractionDigits:2});
@@ -29,7 +36,7 @@
  function levelText(items){
   return Array.isArray(items)&&items.length?items.slice(0,2).map(v=>fmt(v.price)).join(' / '):'—';
  }
- let expandedId=null;
+ let selectedId=null;
  function card(x){
   const t=x.technical||{},sr=x.supportResistance||{},plan=typeof window.entryPlan==='function'?window.entryPlan(x):null;
   const [status,statusClass]=getStatus(x);
@@ -37,7 +44,7 @@
   const frame=(key)=>!frames[key]||!frames[key].available?'داده ندارد':frames[key].pass?'تأیید':'رد';
   const pe=x.pe,industryPe=x.industryAveragePe;
   const statusNote=t.reason||t.pullbackReason||plan?.reason||'';
-  const expanded=String(expandedId)===String(x.id);
+  const expanded=String(selectedId)===String(x.id);
   const detail='<div class="row" style="margin-top:8px">'+
     stat('آخرین معامله',fmt(x.price)+' ریال')+
     stat('قیمت پایانی',fmt(x.close)+' ریال')+
@@ -86,14 +93,18 @@
   }
   const rows=names.map(name=>instruments.find(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name))).filter(Boolean);
   const missing=names.filter(name=>!instruments.some(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name)));
-  if(expandedId!==null&&!rows.some(x=>String(x.id)===String(expandedId)))expandedId=null;
-  host.innerHTML='<h4>📊 دیده‌بان شخصی · برای مشاهده جزئیات هر نماد روی آن بزن</h4>'+
+  if(selectedId!==null&&!rows.some(x=>String(x.id)===String(selectedId)))selectedId=null;
+  if(selectedId===null&&rows.length)selectedId=String(rows[0].id);
+  host.innerHTML='<h4>📊 دیده‌بان شخصی · برای دیدن اطلاعات، نماد را انتخاب کن</h4>'+
+   '<div class="x2-watch-strip" role="group" aria-label="انتخاب نماد دیده‌بان">'+
+    rows.map(x=>'<button type="button" class="x2-watch-tab '+(String(selectedId)===String(x.id)?'active':'')+'" data-watch-toggle="'+esc(x.id)+'" aria-pressed="'+(String(selectedId)===String(x.id)?'true':'false')+'">'+esc(x.name)+'</button>').join('')+
+   '</div>'+
    (missing.length?'<div class="notice warn">برای این نمادها در فایل بازار فعلی داده پیدا نشد: '+missing.map(esc).join('، ')+'</div>':'')+
-   (rows.length?rows.map(card).join(''):'<div class="notice">هنوز داده‌ای برای نمادهای دیده‌بان دریافت نشده است.</div>');
+   (rows.length?card(rows.find(x=>String(x.id)===String(selectedId))||rows[0]):'<div class="notice">هنوز داده‌ای برای نمادهای دیده‌بان دریافت نشده است.</div>');
  }
  document.addEventListener('click',e=>{
   const toggle=e.target.closest('[data-watch-toggle]');
-  if(toggle){const id=toggle.getAttribute('data-watch-toggle');expandedId=String(expandedId)===String(id)?null:id;render();return;}
+  if(toggle){selectedId=String(toggle.getAttribute('data-watch-toggle'));render();return;}
   const b=e.target.closest('[data-watch-open]');if(!b)return;
   const id=b.getAttribute('data-watch-open');
   const x=typeof instruments!=='undefined'&&instruments.find(v=>String(v.id)===String(id));
