@@ -1,12 +1,6 @@
 (function(){
  'use strict';
-<style>
-#watchlistDetails .x2-watch-strip{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;overflow-y:hidden;padding:5px 1px 10px;margin:4px 0 8px;white-space:nowrap;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
-#watchlistDetails .x2-watch-tab{flex:0 0 auto;min-width:76px;width:auto;min-height:42px;padding:7px 15px;border:1px solid #52647a;border-radius:22px;background:#26374b;color:#edf3fb;scroll-snap-align:center}
-#watchlistDetails .x2-watch-tab.active{background:#2677b9;border-color:#8bc9ff;box-shadow:inset 0 -3px 0 #b5ddff}
-#watchlistDetails .x2-watch-card{margin-top:7px}
-#watchlistDetails .x2-watch-card [data-watch-toggle]{display:none}
-</style>
+ const style=document.createElement('style');style.textContent="\n#watchlistDetails .x2-watch-strip{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;overflow-y:hidden;padding:5px 1px 10px;margin:4px 0 8px;white-space:nowrap;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}\n#watchlistDetails .x2-watch-tab{flex:0 0 auto;min-width:76px;width:auto;min-height:42px;padding:7px 15px;border:1px solid #52647a;border-radius:22px;background:#26374b;color:#edf3fb;scroll-snap-align:center}\n#watchlistDetails .x2-watch-tab.active{background:#2677b9;border-color:#8bc9ff;box-shadow:inset 0 -3px 0 #b5ddff}\n#watchlistDetails .x2-watch-card{margin-top:7px}\n#watchlistDetails .x2-watch-card [data-watch-toggle]{display:none}\n";document.head.appendChild(style);
  const $=id=>document.getElementById(id);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const fmt=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('fa-IR',{maximumFractionDigits:2});
