@@ -55,7 +55,8 @@ button{white-space:normal}
 </section>
 <section class="card" id="watchlistCard">
 <h3>⭐ دیده‌بان شخصی</h3>
-<div class="row"><input id="watchlistInput" class="search" placeholder="نماد را وارد کن؛ مثل فزر"><button id="watchlistAdd" type="button">افزودن به دیده‌بان</button><span id="watchlistStatus" class="muted">در حال بارگذاری دیده‌بان…</span></div>
+<div class="row"><input id="watchlistInput" class="search" autocomplete="off" placeholder="نماد یا نام شرکت را تایپ کن؛ مثل فزر یا زرکان"><button id="watchlistAdd" type="button">افزودن به دیده‌بان</button><span id="watchlistStatus" class="muted">در حال بارگذاری دیده‌بان…</span></div>
+<div id="watchlistSuggestions" class="notice" style="display:none;margin-top:6px;max-height:220px;overflow:auto"></div>
 <div id="watchlistItems" class="row" style="margin-top:9px"></div>
 <p class="muted">نمادهای این فهرست در دریافت تاریخچه کندلی اولویت دارند. تغییرات در اجرای محلی داخل watchlist.json ذخیره می‌شوند؛ در GitHub Pages فقط در همین مرورگر نگهداری می‌شوند.</p>
 </section>
@@ -527,6 +528,7 @@ async function load(){
   const normalized=normalize(arr,data.screener||[],data.sectorAveragePe||{},data.detailStats||{},data.confirmationDays||{},data.technicalStats||{},data.candles||{},data.supportResistance||{},data.intradayCandles||{});
   if(!normalized.length)throw new Error('داده دریافت شد اما نمادها قابل شناسایی نیستند.');
   instruments=normalized;
+  window.__x2InstrumentCatalog=instruments.map(x=>({symbol:x.name,company:x.company||'',id:x.id}));
   for(const x of instruments){if(candleCacheLoaded[x.id])x.candles=candleCache[x.id]||[]}
   render();
   $('connection').textContent='دریافت موفق؛ '+fmt(arr.length)+' نماد | منبع: '+(attempts.at(-1)||'GitHub');
@@ -788,6 +790,28 @@ $('globalSymbolSearch').addEventListener('input',()=>{const q=$('globalSymbolSea
 $('globalSymbolSearch').addEventListener('change',()=>{if(!chooseGlobalSymbol($('globalSymbolSearch').value)){const m=globalSymbolMatches($('globalSymbolSearch').value);$('filterInfo').textContent=m.length?'چند نتیجه پیدا شد؛ نام دقیق نماد را از پیشنهادها انتخاب کن.':'نمادی با این عبارت پیدا نشد.'}});
 $('globalSymbolSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(!chooseGlobalSymbol($('globalSymbolSearch').value)){const m=globalSymbolMatches($('globalSymbolSearch').value);if(m.length)chooseGlobalSymbol(m[0].name);else $('filterInfo').textContent='نمادی با این عبارت پیدا نشد.'}}});
 
+// Personal watchlist autocomplete: search the complete loaded market by ticker, company name or ISIN.
+const watchInput=$('watchlistInput'),watchSuggestions=$('watchlistSuggestions');
+function renderWatchlistSuggestions(){
+ if(!watchInput||!watchSuggestions)return;
+ const q=watchInput.value.trim();
+ if(!q||!instruments.length){watchSuggestions.style.display='none';watchSuggestions.innerHTML='';return;}
+ const matches=globalSymbolMatches(q).slice(0,12);
+ if(!matches.length){watchSuggestions.style.display='block';watchSuggestions.textContent='نماد یا شرکتی با این عبارت در فهرست بازار پیدا نشد.';return;}
+ watchSuggestions.style.display='block';
+ watchSuggestions.innerHTML=matches.map((x,i)=>'<button type="button" data-watch-symbol="'+esc(x.id)+'" style="display:flex;width:100%;justify-content:space-between;text-align:right;margin:3px 0;background:#142238;border:1px solid #43536b"><b>'+esc(x.name)+'</b><small>'+esc(x.company||x.id)+'</small></button>').join('');
+}
+if(watchInput){
+ watchInput.addEventListener('input',renderWatchlistSuggestions);
+ watchInput.addEventListener('focus',renderWatchlistSuggestions);
+ watchSuggestions?.addEventListener('click',e=>{
+  const button=e.target.closest('button[data-watch-symbol]');if(!button)return;
+  const x=instruments.find(v=>v.id===button.getAttribute('data-watch-symbol'));if(!x)return;
+  watchInput.value=x.name;watchSuggestions.style.display='none';watchInput.focus();
+ });
+ document.addEventListener('click',e=>{if(!e.target.closest('#watchlistCard'))watchSuggestions.style.display='none'});
+}
+
 $('symbolFilter').addEventListener('change',()=>{render();const id=$('symbolFilter').value;if(id){$('chartSymbol').value=id;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});}});
 $('query').addEventListener('input',render);const keepIntradayFilter=()=>{if(intradayState.lockFilter&&$('filter').value!=='intraday')$('filter').value='intraday';render()};$('filter').addEventListener('input',keepIntradayFilter);$('filter').addEventListener('change',keepIntradayFilter);
 function startApp(){if(window.__shekarAlphaStarted)return;window.__shekarAlphaStarted=true;$('connection').textContent='در حال آغاز دریافت داده بازار…';$('connection').className='warn';load();setInterval(()=>{if(!$('connect').disabled&&!intradayState.running)load()},60000)}
@@ -839,11 +863,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   }
  }
  add.addEventListener('click',async()=>{
-  const value=normalize(input.value);
-  if(!value)return;
+  const typed=normalize(input.value);
+  if(!typed)return;
+  const catalog=Array.isArray(window.__x2InstrumentCatalog)?window.__x2InstrumentCatalog:[];
+  const q=typed.toLocaleLowerCase('fa');
+  const matches=catalog.filter(x=>[x.symbol,x.company,x.id].some(v=>normalize(v).toLocaleLowerCase('fa')===q));
+  const partial=matches.length?matches:catalog.filter(x=>[x.symbol,x.company,x.id].some(v=>normalize(v).toLocaleLowerCase('fa').includes(q)));
+  const selected=matches.length===1?matches[0]:(partial.length===1?partial[0]:null);
+  if(catalog.length&&!selected){
+   status.textContent=partial.length?'چند نماد پیدا شد؛ از پیشنهادها یکی را انتخاب کن.':'نماد یا نام شرکت در بازار پیدا نشد.';
+   return;
+  }
+  const value=selected?normalize(selected.symbol):typed;
   if(symbols.includes(value)){status.textContent='این نماد از قبل در دیده‌بان است.';return;}
   if(symbols.length>=40){status.textContent='حداکثر ۴۰ نماد برای اولویت دریافت مجاز است.';return;}
-  setSymbols([...symbols,value]);input.value='';await persist();
+  setSymbols([...symbols,value]);input.value='';
+  const suggestions=document.getElementById('watchlistSuggestions');if(suggestions){suggestions.style.display='none';suggestions.innerHTML='';}
+  await persist();
  });
  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add.click();}});
  list.addEventListener('click',async e=>{
