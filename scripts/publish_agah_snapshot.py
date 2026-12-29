@@ -926,6 +926,22 @@ def main():
         raise RuntimeError(f"Unexpected screener row count: {len(screener)}")
 
     # Determine the consensus trading date before choosing the market source.
+    tehran_today = datetime.now(ZoneInfo("Asia/Tehran")).date()
+    trade_date_counts = {}
+    for item in screener:
+        raw_date = str(item.get("LastTradeDateTime") or "")[:10]
+        try:
+            parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            continue
+        if parsed_date <= tehran_today:
+            day = parsed_date.isoformat()
+            trade_date_counts[day] = trade_date_counts.get(day, 0) + 1
+    if trade_date_counts:
+        highest_count = max(trade_date_counts.values())
+        market_date = max(day for day, count in trade_date_counts.items() if count == highest_count)
+    else:
+        market_date = tehran_today.isoformat()
 
     market_source = "Agah market/instrumentInfo"
     if not isinstance(market, list) or len(market) < 500:
