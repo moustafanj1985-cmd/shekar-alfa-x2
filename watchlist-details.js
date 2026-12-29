@@ -29,6 +29,7 @@
  function levelText(items){
   return Array.isArray(items)&&items.length?items.slice(0,2).map(v=>fmt(v.price)).join(' / '):'—';
  }
+ let expandedId=null;
  function card(x){
   const t=x.technical||{},sr=x.supportResistance||{},plan=typeof window.entryPlan==='function'?window.entryPlan(x):null;
   const [status,statusClass]=getStatus(x);
@@ -36,9 +37,8 @@
   const frame=(key)=>!frames[key]||!frames[key].available?'داده ندارد':frames[key].pass?'تأیید':'رد';
   const pe=x.pe,industryPe=x.industryAveragePe;
   const statusNote=t.reason||t.pullbackReason||plan?.reason||'';
-  return '<article class="card x2-watch-card" data-watch-card="'+esc(x.id)+'" style="margin:8px 0;background:#101c2c;border-color:#40536d">'+
-   '<div class="row" style="justify-content:space-between"><div><b style="font-size:17px">'+esc(x.name)+'</b><div class="muted">'+esc(x.company||'نام شرکت در داده موجود نیست')+' · '+esc(x.industry||'صنعت نامشخص')+'</div></div><span class="'+statusClass+'" style="font-weight:bold">'+esc(status)+'</span></div>'+
-   '<div class="row" style="margin-top:8px">'+
+  const expanded=String(expandedId)===String(x.id);
+  const detail='<div class="row" style="margin-top:8px">'+
     stat('آخرین معامله',fmt(x.price)+' ریال')+
     stat('قیمت پایانی',fmt(x.close)+' ریال')+
     stat('درصد تغییر',pct(x.pct),Number(x.pct)>=0?'ok':'bad')+
@@ -64,7 +64,13 @@
     stat('تأیید ۵ دقیقه',frame('5m'))+
    '</div>'+
    (statusNote?'<p class="muted" style="margin:7px 0">'+esc(statusNote)+'</p>':'')+
-   '<div class="row"><button type="button" data-watch-open="'+esc(x.id)+'">بازکردن پرونده کامل و نمودار</button><span class="muted">اطلاعات از آخرین فایل بازار بارگذاری‌شده؛ موارد فاقد داده با «—» مشخص‌اند.</span></div>'+
+   '<div class="row"><button type="button" data-watch-open="'+esc(x.id)+'">بازکردن پرونده کامل و نمودار</button><span class="muted">اطلاعات از آخرین فایل بازار بارگذاری‌شده؛ موارد فاقد داده با «—» مشخص‌اند.</span></div>';
+  return '<article class="card x2-watch-card" data-watch-card="'+esc(x.id)+'" style="margin:6px 0;padding:9px;background:#101c2c;border-color:#40536d">'+
+   '<button type="button" data-watch-toggle="'+esc(x.id)+'" aria-expanded="'+(expanded?'true':'false')+'" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:right;background:transparent;color:inherit;border:0;padding:4px;cursor:pointer">'+
+    '<span style="display:flex;flex-direction:column;align-items:flex-start;gap:4px"><b style="font-size:16px">'+esc(x.name)+'</b><span class="muted">'+fmt(x.price)+' ریال · '+pct(x.pct)+'</span></span>'+
+    '<span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><b class="'+statusClass+'">'+esc(status)+'</b><span class="muted">'+(expanded?'▲ بستن جزئیات':'▼ مشاهده اطلاعات')+'</span></span>'+
+   '</button>'+
+   (expanded?'<div class="muted" style="margin:4px 4px 8px">'+esc(x.company||'نام شرکت در داده موجود نیست')+' · '+esc(x.industry||'صنعت نامشخص')+'</div>'+detail:'')+
   '</article>';
  }
  function render(){
@@ -80,11 +86,14 @@
   }
   const rows=names.map(name=>instruments.find(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name))).filter(Boolean);
   const missing=names.filter(name=>!instruments.some(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name)));
-  host.innerHTML='<h4>📊 اطلاعات و وضعیت نمادهای دیده‌بان</h4>'+
+  if(expandedId!==null&&!rows.some(x=>String(x.id)===String(expandedId)))expandedId=null;
+  host.innerHTML='<h4>📊 دیده‌بان شخصی · برای مشاهده جزئیات هر نماد روی آن بزن</h4>'+
    (missing.length?'<div class="notice warn">برای این نمادها در فایل بازار فعلی داده پیدا نشد: '+missing.map(esc).join('، ')+'</div>':'')+
    (rows.length?rows.map(card).join(''):'<div class="notice">هنوز داده‌ای برای نمادهای دیده‌بان دریافت نشده است.</div>');
  }
  document.addEventListener('click',e=>{
+  const toggle=e.target.closest('[data-watch-toggle]');
+  if(toggle){const id=toggle.getAttribute('data-watch-toggle');expandedId=String(expandedId)===String(id)?null:id;render();return;}
   const b=e.target.closest('[data-watch-open]');if(!b)return;
   const id=b.getAttribute('data-watch-open');
   const x=typeof instruments!=='undefined'&&instruments.find(v=>String(v.id)===String(id));
