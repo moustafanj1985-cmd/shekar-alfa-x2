@@ -7,6 +7,7 @@ on:
     paths:
       - "scripts/publish_agah_snapshot.py"
       - "scripts/probe_mofid_candles.py"
+      - "scripts/probe_tsetmc_intraday.py"
       - "collector.py"
       - ".github/workflows/publish-agah-market.yml"
   schedule:
@@ -65,7 +66,13 @@ jobs:
 
       - name: Probe Mofid public intraday candles for Folad (manual and push runs)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        continue-on-error: true
         run: python scripts/probe_mofid_candles.py
+
+      - name: Probe TSETMC CDN intraday trade endpoints for Folad (manual and push runs)
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        continue-on-error: true
+        run: python scripts/probe_tsetmc_intraday.py
 
       - name: Probe all Agah endpoints in one curl_cffi session (manual and push runs)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
