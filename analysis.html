@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>آزمایشگاه تحلیل هوشمند | شکار آلفا X2 Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:12px;background:#101827;color:#edf3fb;font:14px Tahoma,Arial;line-height:1.85}main{max-width:1250px;margin:auto}h1{font-size:21px;margin:8px 0}.muted,small{color:#aabbd0}.card{background:#19263a;border:1px solid #34445c;border-radius:13px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.stat{background:#0d1726;border-radius:9px;padding:10px;flex:1;min-width:130px}.stat b{display:block;font-size:19px}button,input,select{font:inherit;min-height:44px;border:1px solid #43536b;border-radius:8px;padding:9px;background:#0d1726;color:#fff}button{background:#26374b;cursor:pointer;font-weight:bold}button.active{background:#2677b9;border-color:#8bc9ff}.table-wrap{overflow:auto;max-width:100%;border-radius:9px}table{width:100%;min-width:1150px;border-collapse:collapse;font-size:12px}th,td{text-align:right;padding:9px;border-bottom:1px solid #34445c;white-space:nowrap}th{position:sticky;top:0;background:#23334a}td small{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis}.notice{background:#42391f;padding:10px;border-radius:8px}.warn{color:#ffd16c}@media(max-width:600px){body{padding:7px}.card{padding:10px}.row>*{flex:1 1 100%}}
+</style></head><body><main>
+<p><a href="./index.html" style="color:#9bd2ff">← بازگشت به شکار آلفا X2 Pro</a></p>
+<h1>🧠 آزمایشگاه تحلیل هوشمند</h1>
+<p class="muted">رتبه‌بندی بنیادی، جریان پول حقیقی و امتیاز ترکیبی بر پایه داده عمومی موجود.</p>
+<section class="card"><div class="row"><div class="stat">نمادهای قابل بررسی<b id="marketCount">—</b></div><div class="stat">نتایج منطبق<b id="count">—</b></div><div class="stat"><span id="scoreLabel">امتیاز ترکیبی</span><b id="avgScore">—</b></div></div>
+<p id="status" class="muted">در انتظار دریافت داده…</p><p class="muted">تاریخ بازار: <b id="marketDate">—</b> · زمان دریافت UTC: <span id="fetchedAt">—</span></p></section>
+<section class="card"><h3>انتخاب موتور رتبه‌بندی</h3><div class="row">
+<button type="button" data-mode="combined" class="active">رتبه‌بندی ترکیبی</button><button type="button" data-mode="fund">کیفیت و ارزش‌گذاری بنیادی</button><button type="button" data-mode="money">جریان پول و قدرت خریدار</button>
+<select id="minScore"><option value="0">همه امتیازها</option><option value="40">حداقل ۴۰</option><option value="60">حداقل ۶۰</option><option value="75">حداقل ۷۵</option><option value="85">حداقل ۸۵</option></select>
+<input id="search" type="search" placeholder="جستجوی نماد، شرکت یا صنعت"><button id="reload" type="button">بازخوانی داده</button></div></section>
+<section class="card"><h3>نتایج رتبه‌بندی</h3><div class="table-wrap"><table><thead><tr><th>رتبه</th><th>نماد / شرکت</th><th>صنعت</th><th>امتیاز</th><th>P/E</th><th>P/E صنعت</th><th>EPS</th><th>ROE</th><th>خالص پول حقیقی</th><th>قدرت خریدار</th><th>حجم نسبی</th><th>تداوم</th><th>دلایل و اجزای امتیاز</th></tr></thead><tbody id="tableBody"><tr><td colspan="13">در حال بارگذاری…</td></tr></tbody></table></div><p id="tableNote" class="muted">امتیازها پس از دریافت داده محاسبه می‌شوند.</p></section>
+<section class="card"><h3>قابلیت‌هایی که هنوز داده لازم دارند</h3>
+<div class="notice warn"><b>EPS فوروارد:</b> در snapshot فعلی فقط EPS گزارش‌شده موجود است. پیش‌بینی EPS بدون داده گزارش‌های مالی و مفروضات سودآوری ساخته نمی‌شود.</div>
+<div class="notice warn" style="margin-top:8px"><b>NAV و حباب صندوق‌ها:</b> منبع فعلی داده NAV ابطال/صدور و ارزش دارایی لحظه‌ای صندوق‌ها را به‌صورت قابل اتکا ارائه نمی‌کند. تا اتصال منبع معتبر، این شاخص محاسبه یا حدس زده نمی‌شود.</div>
+<p class="muted">امتیاز بنیادی: EPS مثبت، P/E نسبت به صنعت و ROE. امتیاز جریان پول: خالص پول حقیقی، قدرت خریدار، حجم نسبی، ارزش معاملات نسبت به میانگین ۳۰روزه و تداوم ۳روزه. امتیاز ترکیبی: ۳۵٪ بنیادی، ۳۵٪ جریان پول و ۳۰٪ تکنیکال در صورت وجود داده معتبر. امتیازها ابزار غربالگری‌اند، نه تضمین بازده یا توصیه خودکار معامله.</p></section>
+<script src="./analysis.js?v=20261229-1" defer></script></main></body></html>
