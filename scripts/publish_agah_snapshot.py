@@ -1136,8 +1136,19 @@ def main():
         if not candles and candle_path.exists():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
-                if payload.get("marketDate") == market_date:
-                    candles = payload.get("candles") or []
+                cached_candles = payload.get("candles") or []
+                latest_cached_date = str(cached_candles[-1].get("time") or "") if cached_candles else ""
+                try:
+                    cached_age_days = (
+                        datetime.strptime(market_date, "%Y-%m-%d").date()
+                        - datetime.strptime(latest_cached_date, "%Y-%m-%d").date()
+                    ).days
+                except (TypeError, ValueError):
+                    cached_age_days = None
+                # During an open session the latest completed daily candle is normally
+                # the previous session. Reuse it for discovery, never for same-day final confirmation.
+                if cached_age_days is not None and 0 <= cached_age_days <= 4:
+                    candles = cached_candles
             except Exception:
                 candles = []
         candles_by_isin[isin] = candles
@@ -1155,12 +1166,22 @@ def main():
         tech["marketPass"] = bool(market_context.get("pass"))
         tech["industryContext"] = industry_context
         tech["industryPass"] = bool(industry_context.get("pass"))
-        tech["candleFresh"] = bool(candles and candles[-1].get("time") == market_date)
+        latest_candle_date = str(candles[-1].get("time") or "") if candles else ""
+        try:
+            candle_age_days = (
+                datetime.strptime(market_date, "%Y-%m-%d").date()
+                - datetime.strptime(latest_candle_date, "%Y-%m-%d").date()
+            ).days
+        except (TypeError, ValueError):
+            candle_age_days = None
+        tech["candleFresh"] = bool(candles and latest_candle_date == market_date)
+        tech["candleUsable"] = bool(candles and candle_age_days is not None and 0 <= candle_age_days <= 4)
+        tech["candleAgeDays"] = candle_age_days
         tech["tradable"] = bool((row.get("status") or {}).get("isOkToTrade"))
-        tech["technicalScreenPass"] = bool(tech["baseTechnicalPass"] and tech["candleFresh"] and tech["tradable"])
+        tech["technicalScreenPass"] = bool(tech["baseTechnicalPass"] and tech["candleUsable"] and tech["tradable"])
         # Broad opportunity discovery is deliberately separate from strict confirmation.
         tech["discoveryPass"] = bool(
-            tech.get("available") and tech["candleFresh"] and tech["tradable"]
+            tech.get("available") and tech["candleUsable"] and tech["tradable"]
             and (tech.get("score") or 0) >= 60
             and (tech.get("aboveSma20") or tech.get("macdBullish") or tech.get("weeklyTrendPass"))
         )
@@ -1245,14 +1266,14 @@ def main():
         tech["pullbackLiquidityPass"] = liquidity_pass
         tech["pullbackReadyPass"] = bool(
             tech.get("pullbackSetupPass") and live_rebound and flow_pass
-            and liquidity_pass and tech.get("candleFresh") and tech.get("tradable")
+            and liquidity_pass and tech.get("candleUsable") and tech.get("tradable")
         )
         tech["pullbackWatchPass"] = bool(
             tech.get("pullbackSetupPass") and not tech["pullbackReadyPass"]
-            and tech.get("candleFresh") and tech.get("tradable")
+            and tech.get("candleUsable") and tech.get("tradable")
         )
         tech["pullbackInvalidPass"] = bool(
-            tech.get("pullbackInvalidated") and tech.get("candleFresh") and tech.get("tradable")
+            tech.get("pullbackInvalidated") and tech.get("candleUsable") and tech.get("tradable")
         )
         if tech["pullbackReadyPass"]:
             tech["pullbackStatus"] = "ready"
