@@ -88,13 +88,12 @@
   const rows=names.map(name=>instruments.find(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name))).filter(Boolean);
   const missing=names.filter(name=>!instruments.some(x=>norm(x.name)===norm(name)||norm(x.id)===norm(name)));
   if(selectedId!==null&&!rows.some(x=>String(x.id)===String(selectedId)))selectedId=null;
-  if(selectedId===null&&rows.length)selectedId=String(rows[0].id);
   host.innerHTML='<h4>📊 دیده‌بان شخصی · برای دیدن اطلاعات، نماد را انتخاب کن</h4>'+
    '<div class="x2-watch-strip" role="group" aria-label="انتخاب نماد دیده‌بان">'+
     rows.map(x=>'<button type="button" class="x2-watch-tab '+(String(selectedId)===String(x.id)?'active':'')+'" data-watch-toggle="'+esc(x.id)+'" aria-pressed="'+(String(selectedId)===String(x.id)?'true':'false')+'">'+esc(x.name)+'</button>').join('')+
    '</div>'+
    (missing.length?'<div class="notice warn">برای این نمادها در فایل بازار فعلی داده پیدا نشد: '+missing.map(esc).join('، ')+'</div>':'')+
-   (rows.length?card(rows.find(x=>String(x.id)===String(selectedId))||rows[0]):'<div class="notice">هنوز داده‌ای برای نمادهای دیده‌بان دریافت نشده است.</div>');
+   (rows.length?(selectedId!==null?card(rows.find(x=>String(x.id)===String(selectedId))):'<div class="notice">برای مشاهده اطلاعات، یکی از نمادهای نوار بالا را انتخاب کن.</div>'):'<div class="notice">هنوز داده‌ای برای نمادهای دیده‌بان دریافت نشده است.</div>');
  }
  document.addEventListener('click',e=>{
   const toggle=e.target.closest('[data-watch-toggle]');
