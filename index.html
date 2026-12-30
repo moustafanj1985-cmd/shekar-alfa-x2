@@ -134,7 +134,7 @@ function findVal(o,keys){for(const k of keys){if(o&&o[k]!==undefined&&o[k]!==nul
 function num(v){if(v===null||v===undefined)return null;const n=Number(String(v).replace(/,/g,''));return Number.isFinite(n)?n:null}
 function findArray(o,depth=0){if(depth>4||!o||typeof o!=='object')return null;if(Array.isArray(o)){if(o.length&&typeof o[0]==='object')return o;return null}for(const [k,v] of Object.entries(o)){if(Array.isArray(v)){const a=findArray(v,depth+1);if(a)return a}if(v&&typeof v==='object'){const a=findArray(v,depth+1);if(a)return a}}return null}
 function fmt(v){return v===null||v===undefined||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('fa-IR')}
-function normalize(raw,screener,sectorAveragePe,detailStats,confirmationDays,technicalStats,candles,supportResistance,intradayCandles){const peMap=new Map((screener||[]).map(r=>[r.InstrumentIsin,r]));return raw.map((o,i)=>{const name=findVal(o,aliases.name);const p=num(findVal(o,aliases.price)),c=num(findVal(o,aliases.close)),y=num(findVal(o,aliases.yesterday));const sr=peMap.get(o.instrumentIsin)||{},ds=(detailStats||{})[o.instrumentIsin]||{};const sector=sr.SectorCode||'';return {id:o.instrumentIsin||i,name:String(name||o.instrumentIsin||'نامشخص'),company:sr.CompanyName||'',industry:sector,industryKey:String(sector||'UNCLASSIFIED').trim(),industryCode:sr.IndustryCode||'',industryAveragePe:num((sectorAveragePe||{})[sector]),avgValue:num(ds.capitalAvg30Days),avgVolume:num(ds.volumeAvg30Days),price:p,close:c,yesterday:y,pct:num(o.lastPriceChangePercent),volume:num(findVal(o,aliases.volume)),value:num(findVal(o,aliases.value)),trades:num(findVal(o,aliases.trades)),pe:num(sr.PToE),netFlow:num(findVal(o,aliases.netFlow)),buyerPower:num(findVal(o,aliases.buyerPower)),suspicious:num(findVal(o,aliases.suspicious)),confirmDays:num((confirmationDays||{})[o.instrumentIsin])||0,technical:(technicalStats||{})[o.instrumentIsin]||{available:false},candles:(candles||{})[o.instrumentIsin]||[],supportResistance:(supportResistance||{})[o.instrumentIsin]||{available:false},intraday:(intradayCandles||{})[o.instrumentIsin]||null,status:o.status?.title||'—',raw:o}}).filter(x=>x.name!=='نامشخص'||x.price!==null)}
+function normalize(raw,screener,sectorAveragePe,detailStats,confirmationDays,technicalStats,candles,supportResistance,intradayCandles){const peMap=new Map((screener||[]).map(r=>[r.InstrumentIsin,r]));return raw.map((o,i)=>{const name=findVal(o,aliases.name);const p=num(findVal(o,aliases.price)),c=num(findVal(o,aliases.close)),y=num(findVal(o,aliases.yesterday));const sr=peMap.get(o.instrumentIsin)||{},ds=(detailStats||{})[o.instrumentIsin]||{};const sector=sr.SectorCode||'';return {id:o.instrumentIsin||i,name:String(name||o.instrumentIsin||'نامشخص'),company:sr.CompanyName||'',industry:sector,industryKey:String(sector||'UNCLASSIFIED').trim(),industryCode:sr.IndustryCode||'',industryAveragePe:num((sectorAveragePe||{})[sector]),avgValue:num(ds.capitalAvg30Days),avgVolume:num(ds.volumeAvg30Days),price:p,close:c,yesterday:y,pct:num(o.lastPriceChangePercent),volume:num(findVal(o,aliases.volume)),value:num(findVal(o,aliases.value)),trades:num(findVal(o,aliases.trades)),pe:num(sr.PToE),netFlow:num(findVal(o,aliases.netFlow)),buyerPower:num(findVal(o,aliases.buyerPower)),individualBuyPerCapita:num(o.individualBuyPerCapita),individualSellPerCapita:num(o.individualSellPerCapita),individualBuyMinusSellPerCapital:num(o.individualBuyMinusSellPerCapital),suspicious:num(findVal(o,aliases.suspicious)),confirmDays:num((confirmationDays||{})[o.instrumentIsin])||0,technical:(technicalStats||{})[o.instrumentIsin]||{available:false},candles:(candles||{})[o.instrumentIsin]||[],supportResistance:(supportResistance||{})[o.instrumentIsin]||{available:false},intraday:(intradayCandles||{})[o.instrumentIsin]||null,status:o.status?.title||'—',raw:o}}).filter(x=>x.name!=='نامشخص'||x.price!==null)}
 function pct(x){if(x.pct!==null&&x.pct!==undefined)return x.pct;const base=x.yesterday||x.close;if(x.price===null||!base)return null;return (x.price-base)*100/base}
 function emptyReportMessage(f){
  if(f==='strict'){
@@ -298,13 +298,18 @@ function analyzeBrowserIntraday(allBars,interval){
 }
 function renderIntradayReadout(x){
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
- if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">برای مشاهده تایم‌های درون‌روزی، یکی از گزینه‌های ۴۵، ۱۵ یا ۵ دقیقه را بالای نمودار انتخاب کن.</div>';return;}
+ if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">برای مشاهده رفتار درون‌روزی، تاریخچه TSETMC هنوز دریافت نشده است.</div>'+renderBehaviorConsensus(x);return;}
  const frames=x.intraday.timeframes;
- const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد': 'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
- $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>وضعیت داده‌های درون‌روزی '+esc(x.name)+'</b><div class="muted">'+volumeCheck+'</div><br>'+labels.map(([key,label])=>{
+ const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد':'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
+ const frameStatus=labels.map(([key,label])=>{
   const v=frames[key],state=!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
   return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(v?.reason||'')+'</small></span>';
- }).join('')+'</div>';
+ }).join('');
+ const behavior=labels.map(([key,label])=>{
+  const v=frames[key],bars=(v?.candles||[]).filter(b=>!b.partial);
+  return renderPriceAction(v?.available?bars:[],x,label,false);
+ }).join('');
+ $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>وضعیت داده‌های درون‌روزی '+esc(x.name)+'</b><div class="muted">'+volumeCheck+'</div><br>'+frameStatus+'</div>'+renderBehaviorConsensus(x)+behavior;
 }
 function renderSelectedIntradayChart(x,tf){
  const labels={'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'};
@@ -635,10 +640,10 @@ function populateIndustrySymbols(industry,selectedId=''){
  if(selectedId&&choices.some(x=>x.id===selectedId))sel.value=selectedId;
 }
 
-function analyzeCandlePriceAction(bars,x){
- const clean=(bars||[]).filter(b=>[b.open,b.high,b.low,b.close].every(v=>Number.isFinite(Number(v))&&Number(v)>0));
- if(clean.length<8)return {available:false,reason:'برای تحلیل رفتار قیمت حداقل ۸ کندل معتبر لازم است.'};
- const last=clean.at(-1),o=+last.open,h=+last.high,l=+last.low,c=+last.close,range=Math.max(h-l,1e-9),body=Math.abs(c-o),upper=h-Math.max(o,c),lower=Math.min(o,c)-l;
+function analyzeCandlePriceAction(bars,x,includeMarketSnapshot=false){
+ const clean=(bars||[]).filter(b=>!b.partial&&[b.open,b.high,b.low,b.close].every(v=>Number.isFinite(Number(v))&&Number(v)>0));
+ if(clean.length<8)return {available:false,reason:'برای تحلیل رفتار قیمت حداقل ۸ کندل کامل و معتبر لازم است.',bias:'unknown'};
+ const last=clean.at(-1),prev=clean.at(-2),o=+last.open,h=+last.high,l=+last.low,c=+last.close,range=Math.max(h-l,1e-9),body=Math.abs(c-o),upper=h-Math.max(o,c),lower=Math.min(o,c)-l,closeLocation=(c-l)/range;
  const prior=clean.slice(-21,-1),priorHigh=prior.length?Math.max(...prior.map(b=>+b.high)):null,priorLow=prior.length?Math.min(...prior.map(b=>+b.low)):null;
  const breakout=prior.length>=10&&c>priorHigh,breakdown=prior.length>=10&&c<priorLow;
  const failedBreakout=prior.length>=10&&h>priorHigh&&c<=priorHigh,failedBreakdown=prior.length>=10&&l<priorLow&&c>=priorLow;
@@ -650,28 +655,60 @@ function analyzeCandlePriceAction(bars,x){
  }
  const highs=pivots.filter(p=>p.type==='H').slice(-2),lows=pivots.filter(p=>p.type==='L').slice(-2);
  const structure=highs.length===2&&lows.length===2?(highs[1].value>highs[0].value&&lows[1].value>lows[0].value?'سقف و کف بالاتر؛ ساختار صعودی':highs[1].value<highs[0].value&&lows[1].value<lows[0].value?'سقف و کف پایین‌تر؛ ساختار نزولی':'ساختار ترکیبی / خنثی'):'پیوت کافی برای تشخیص ساختار وجود ندارد';
- const longLower=lower/range>=.55&&lower>=Math.max(body*1.5,range*.25),longUpper=upper/range>=.55&&upper>=Math.max(body*1.5,range*.25);
- const vols=clean.slice(-21,-1).map(b=>Number(b.volume)).filter(v=>Number.isFinite(v)&&v>0),avgVol=vols.length?vols.reduce((a,b)=>a+b,0)/vols.length:null,lastVol=Number(last.volume),relativeVolume=avgVol&&lastVol>0?lastVol/avgVol:null;
- const flow=Number(x.netFlow),power=Number(x.buyerPower);
- const flowKnown=Number.isFinite(flow),powerKnown=Number.isFinite(power);
+ const longLower=lower/range>=.45&&lower>=Math.max(body*1.35,range*.22),longUpper=upper/range>=.45&&upper>=Math.max(body*1.35,range*.22);
+ const vols=prior.map(b=>Number(b.volume)).filter(v=>Number.isFinite(v)&&v>0),avgVol=vols.length?vols.reduce((a,b)=>a+b,0)/vols.length:null,lastVol=Number(last.volume),relativeVolume=avgVol&&lastVol>0?lastVol/avgVol:null;
+ const prevOpen=Number(prev.open),prevClose=Number(prev.close);
+ const bullishEngulfing=c>o&&prevClose<prevOpen&&o<=prevClose&&c>=prevOpen;
+ const bearishEngulfing=c<o&&prevClose>prevOpen&&o>=prevClose&&c<=prevOpen;
+ const insideBar=h<=Number(prev.high)&&l>=Number(prev.low);
+ const demandAbsorption=longLower&&relativeVolume!==null&&relativeVolume>=1.5&&closeLocation>=.6;
+ const supplyAbsorption=longUpper&&relativeVolume!==null&&relativeVolume>=1.5&&closeLocation<=.4;
+ const includeFlow=includeMarketSnapshot===true&&x&&typeof x==='object';
+ const perCapitaBuy=includeFlow?Number(x.individualBuyPerCapita):NaN;
+ const perCapitaSell=includeFlow?Number(x.individualSellPerCapita):NaN;
+ const perCapitaDelta=includeFlow&&x.individualBuyMinusSellPerCapital!==null&&x.individualBuyMinusSellPerCapital!==undefined?Number(x.individualBuyMinusSellPerCapital):NaN;
+ const perCapitaKnown=Number.isFinite(perCapitaBuy)&&perCapitaBuy>0&&Number.isFinite(perCapitaSell)&&perCapitaSell>0;
+ const perCapitaRatio=perCapitaKnown?perCapitaBuy/perCapitaSell:null;
+ const perCapitaDeltaKnown=Number.isFinite(perCapitaDelta);
+ const power=includeFlow&&x.buyerPower!==null&&x.buyerPower!==undefined?Number(x.buyerPower):NaN,powerKnown=Number.isFinite(power);
+ const flowBias=perCapitaDeltaKnown?perCapitaDelta>0?'buy':perCapitaDelta<0?'sell':'flat':null;
  const volumePass=relativeVolume!==null&&relativeVolume>=1.5;
- const flowPass=flowKnown&&flow>0,powerPass=powerKnown&&power>=1.5;
- const moneyPass=flowPass||powerPass;
- const confirm=volumePass&&moneyPass;
- return {available:true,structure,longLower,longUpper,breakout,breakdown,failedBreakout,failedBreakdown,relativeVolume,volumePass,flowKnown,flowPass,powerKnown,powerPass,moneyPass,confirm,flow,power,wickLabel:longLower&&c>=o?'سایه پایینی بلند؛ واکنش خریدار محتمل':longUpper&&c<=o?'سایه بالایی بلند؛ فشار فروش محتمل':longLower?'سایه پایینی بلند؛ نیازمند تأیید کندل بعدی':longUpper?'سایه بالایی بلند؛ نیازمند تأیید کندل بعدی':'الگوی سایه غیرعادی دیده نشد',priorHigh,priorLow};
+ const bullSignal=breakout||failedBreakdown||bullishEngulfing||demandAbsorption;
+ const bearSignal=breakdown||failedBreakout||bearishEngulfing||supplyAbsorption;
+ const bias=bullSignal&&!bearSignal?'bullish':bearSignal&&!bullSignal?'bearish':structure.includes('ساختار صعودی')&&!bearSignal?'bullish':structure.includes('ساختار نزولی')&&!bullSignal?'bearish':'neutral';
+ const wickLabel=longLower?'سایه پایینی بلند؛ واکنش تقاضا محتمل':longUpper?'سایه بالایی بلند؛ فشار عرضه محتمل':'سایه غیرعادی غالب دیده نشد';
+ const candlePattern=bullishEngulfing?'پوشای صعودی':bearishEngulfing?'پوشای نزولی':insideBar?'کندل درونی؛ فشردگی کوتاه‌مدت':longLower?'سایه پایینی بلند':longUpper?'سایه بالایی بلند':'الگوی برگشتی قوی تأیید نشد';
+ return {available:true,bias,structure,longLower,longUpper,breakout,breakdown,failedBreakout,failedBreakdown,relativeVolume,volumePass,perCapitaBuy,perCapitaSell,perCapitaDelta,perCapitaKnown,perCapitaRatio,perCapitaDeltaKnown,flowBias,power,powerKnown,bullishEngulfing,bearishEngulfing,insideBar,demandAbsorption,supplyAbsorption,closeLocation,candlePattern,wickLabel,priorHigh,priorLow,lastClose:c};
 }
-function renderPriceAction(bars,x,label){
- const a=analyzeCandlePriceAction(bars,x);
- if(!a.available)return '<div class="notice"><b>رفتار قیمت '+label+'</b><p class="muted">'+esc(a.reason)+'</p></div>';
+function renderPriceAction(bars,x,label,includeMarketSnapshot=false){
+ const a=analyzeCandlePriceAction(bars,x,includeMarketSnapshot);
+ if(!a.available)return '<div class="notice"><b>تحلیل رفتار '+esc(label)+'</b><p class="muted">'+esc(a.reason)+'</p></div>';
  const item=(name,value,state='neutral')=>'<div style="background:#0d1726;border-radius:8px;padding:8px"><b style="color:'+(state==='up'?'#55dda8':state==='down'?'#ff8997':'#ffd16c')+'">'+esc(name)+'</b><div>'+esc(value)+'</div></div>';
- const breakout=a.breakout?'شکست سقف ۲۰ دوره‌ای با بسته‌شدن بالای سطح':a.failedBreakout?'شکست ناموفق سقف؛ قیمت زیر سطح برگشته':a.breakdown?'شکست کف ۲۰ دوره‌ای با بسته‌شدن زیر سطح':a.failedBreakdown?'شکست ناموفق کف؛ قیمت دوباره بالای سطح آمده':'شکست معتبر ۲۰ دوره‌ای ثبت نشده';
+ const breakout=a.breakout?'شکست سقف ۲۰ کندل قبلی با بسته‌شدن بالای سطح':a.failedBreakout?'شکست ناموفق سقف؛ بسته‌شدن زیر سطح':a.breakdown?'شکست کف ۲۰ کندل قبلی با بسته‌شدن زیر سطح':a.failedBreakdown?'شکست ناموفق کف؛ بازگشت بالای سطح':'شکست معتبر ۲۰ کندلی ثبت نشده';
  const brState=a.breakout||a.failedBreakdown?'up':a.breakdown||a.failedBreakout?'down':'neutral';
- const vol=a.relativeVolume===null?'حجم کافی برای مقایسه موجود نیست':('حجم آخرین کندل '+a.relativeVolume.toFixed(2)+' برابر میانگین ۲۰ کندل قبلی');
- const volumeState=a.volumePass?'up':'neutral';
- const flowText=!a.flowKnown?'داده جریان پول موجود نیست':a.flowPass?'ورود خالص پول حقیقی ثبت شده':'ورود خالص پول حقیقی تأیید نشده';
- const powerText=!a.powerKnown?'داده قدرت خریدار موجود نیست':a.powerPass?'قدرت خریدار به حداقل ۱.۵ رسیده':'قدرت خریدار کمتر از ۱.۵ است';
- const confirm=a.confirm?'تأیید ترکیبی کامل است: حجم حداقل ۱.۵ برابر و جریان پول یا قدرت خریدار مثبت است':'تأیید ترکیبی کامل نیست؛ جزئیات هر شرط جداگانه نمایش داده شده است';
- return '<div class="notice" style="margin-top:10px"><b>تحلیل رفتار قیمت و ساختار کندل — '+esc(label)+'</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin-top:8px">'+item('ساختار سقف و کف',a.structure,a.structure.includes('صعودی')?'up':a.structure.includes('نزولی')?'down':'neutral')+item('سایه و واکنش کندل آخر',a.wickLabel,a.longLower?'up':a.longUpper?'down':'neutral')+item('شکست حمایت/مقاومت',breakout,brState)+item('حجم معاملات',vol,volumeState)+item('جریان پول حقیقی',flowText,a.flowPass?'up':a.flowKnown?'down':'neutral')+item('قدرت خریدار',powerText,a.powerPass?'up':a.powerKnown?'down':'neutral')+item('تأیید نهایی حجم + پول/قدرت',confirm,a.confirm?'up':'neutral')+'</div><p class="muted">سقف مرجع: '+fmt(a.priorHigh)+' ریال | کف مرجع: '+fmt(a.priorLow)+' ریال. شرط حجم: حداقل ۱.۵ برابر میانگین ۲۰ کندل قبلی؛ شرط پول: ورود خالص پول حقیقی یا قدرت خریدار حداقل ۱.۵. اگر داده‌ای موجود نباشد، به‌صورت «داده موجود نیست» نشان داده می‌شود. این بخش مکمل است و فیلتر اصلی X2 را تغییر نمی‌دهد.</p></div>';
+ const vol=a.relativeVolume===null?'حجم قابل مقایسه نیست':('حجم آخرین کندل '+a.relativeVolume.toFixed(2)+' برابر میانگین کندل‌های قبلی');
+ const absorption=a.demandAbsorption?'نشانه احتمالی جذب عرضه: سایه پایینی + حجم بالا + بسته‌شدن در نیمه بالایی':a.supplyAbsorption?'نشانه احتمالی جذب تقاضا/عرضه غالب: سایه بالایی + حجم بالا + بسته‌شدن در نیمه پایینی':'شواهد کافی برای جذب عرضه/تقاضا دیده نشد';
+ const biasText=a.bias==='bullish'?'تمایل رفتاری صعودی':a.bias==='bearish'?'تمایل رفتاری نزولی':a.bias==='neutral'?'رفتار ترکیبی/خنثی':'داده ناکافی';
+ let flowItems='';
+ if(includeMarketSnapshot){
+  const flowText=!a.perCapitaDeltaKnown?'اختلاف سرانه خرید و فروش موجود نیست':a.flowBias==='buy'?'سرانه خرید حقیقی بالاتر از سرانه فروش':a.flowBias==='sell'?'سرانه فروش حقیقی بالاتر از سرانه خرید':'سرانه خرید و فروش تقریباً برابر';
+  const ratioText=a.perCapitaRatio===null?'سرانه خرید/فروش قابل محاسبه نیست':a.perCapitaRatio.toFixed(2)+' برابر';
+  const powerText=a.powerKnown?a.power.toFixed(2)+' برابر':'داده قدرت خریدار موجود نیست';
+  flowItems=item('اختلاف سرانه خرید و فروش حقیقی',flowText,a.flowBias==='buy'?'up':a.flowBias==='sell'?'down':'neutral')+item('نسبت سرانه خرید به فروش',ratioText,a.perCapitaRatio!==null&&a.perCapitaRatio>1?'up':a.perCapitaRatio!==null&&a.perCapitaRatio<1?'down':'neutral')+item('قدرت خریدار گزارش‌شده',powerText,a.powerKnown&&a.power>=1.5?'up':a.powerKnown?'down':'neutral');
+ }else{
+  flowItems=item('رفتار حقیقی/حقوقی','داده تفکیکی این تایم‌فریم در دسترس نیست؛ از داده روزانه به این تایم‌فریم تعمیم داده نمی‌شود','neutral');
+ }
+ return '<div class="notice" style="margin-top:10px"><b>تحلیل رفتار قیمت و کندل — '+esc(label)+'</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin-top:8px">'+item('جمع‌بندی رفتار',biasText,a.bias==='bullish'?'up':a.bias==='bearish'?'down':'neutral')+item('ساختار سقف و کف',a.structure,a.bias==='bullish'?'up':a.bias==='bearish'?'down':'neutral')+item('الگوی کندل آخر',a.candlePattern,a.bullishEngulfing||a.demandAbsorption?'up':a.bearishEngulfing||a.supplyAbsorption?'down':'neutral')+item('شکست حمایت/مقاومت',breakout,brState)+item('سایه و واکنش قیمت',a.wickLabel,a.longLower?'up':a.longUpper?'down':'neutral')+item('حجم نسبی',vol,a.volumePass?'up':'neutral')+item('جذب عرضه/تقاضا',absorption,a.demandAbsorption?'up':a.supplyAbsorption?'down':'neutral')+flowItems+'</div><p class="muted">سقف مرجع: '+fmt(a.priorHigh)+' ریال | کف مرجع: '+fmt(a.priorLow)+' ریال. برداشت جذب عرضه/تقاضا یک قرینه قیمتی-حجمی است، نه اثبات هویت بازیگر. اطلاعات سرانه از داده روزانه آگاه است؛ شمار خریداران/فروشندگان و تفکیک مستقیم معاملات حقوقی در این منبع ارائه نشده است. حجم نیز فقط وقتی قابل اتکاست که وضعیت اعتبار داده همان جلسه تأیید شده باشد.</p></div>';
+}
+function renderBehaviorConsensus(x){
+ const rows=[['روزانه',analyzeCandlePriceAction(x.candles,x,true)],['هفتگی',analyzeCandlePriceAction(aggregateDailyCandlesToHigher(x.candles,'1w'),x,false)]];
+ for(const [key,label] of [['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']]){
+  const frame=x.intraday?.timeframes?.[key],bars=(frame?.candles||[]).filter(b=>!b.partial);
+  rows.push([label,frame?.available?analyzeCandlePriceAction(bars,x,false):{available:false,bias:'unknown',reason:'داده این تایم‌فریم موجود نیست'}]);
+ }
+ const usable=rows.filter(([,a])=>a.available),bull=usable.filter(([,a])=>a.bias==='bullish').length,bear=usable.filter(([,a])=>a.bias==='bearish').length,neutral=usable.filter(([,a])=>a.bias==='neutral').length;
+ const summary=usable.length<3?'هم‌جهتی چندتایم‌فریمی قابل قضاوت نیست؛ داده معتبر کافی نیست':bull>=3&&bull>bear?'غلبه تمایل صعودی در تایم‌فریم‌های موجود':bear>=3&&bear>bull?'غلبه تمایل نزولی در تایم‌فریم‌های موجود':bull>0&&bear>0?'تعارض تایم‌فریم‌ها؛ سیگنال رفتاری یکدست نیست':'غلبه رفتار خنثی/ترکیبی';
+ return '<div class="notice" style="margin-top:10px"><b>جمع‌بندی هم‌جهتی رفتار چندتایم‌فریمی</b><div>'+esc(summary)+'</div><div class="muted">'+rows.map(([label,a])=>label+': '+(a.available?(a.bias==='bullish'?'صعودی':a.bias==='bearish'?'نزولی':'خنثی'):'داده ناکافی')).join(' | ')+'</div><small>قضاوت بر اساس ساختار و رفتار کندل‌هاست؛ وضعیت تأیید حجم درون‌روزی جداگانه کنترل می‌شود و این جمع‌بندی به‌تنهایی مجوز ورود نیست.</small></div>';
 }
 function getChartWindow(items){
  const all=items||[],end=Math.max(0,all.length-chartHistoryOffset),start=Math.max(0,end-CHART_WINDOW_SIZE);
@@ -787,7 +824,7 @@ async function drawSelectedChart(){
  $('srReadout').innerHTML=(plan.low?'<div class="notice"><b>برنامه ورود '+esc(x.name)+'</b><br>وضعیت: '+esc(plan.status)+'<br>محدوده ورود پله‌ای: '+fmt(plan.low)+' تا '+fmt(plan.high)+' ریال<br>حد ضرر اولیه: '+fmt(plan.stop)+' ریال<br>مقاومت/هدف اول: '+fmt(plan.target1)+' ریال · هدف دوم: '+fmt(plan.target2)+' ریال<br><small>محاسبه بر اساس حمایت و میانگین ۲۰روزه؛ حدضرر و اهداف با شکست/تثبیت باید بازبینی شوند.</small></div>': '<div class="notice"><b>برنامه ورود:</b> '+esc(plan.status)+' — '+esc(plan.reason||'برای این نماد محدوده ورود معتبر محاسبه نشد.')+'</div>')+(sr.available?'<p class="muted">بر پایه '+fmt(sr.lookback)+' کندل کامل روزانه؛ آخرین قیمت پایانی '+fmt(sr.lastClose)+' ریال. سطوح، ناحیه احتمالی واکنش‌اند و تضمین برگشت نیستند.</p><div class="scroll"><table style="min-width:650px"><thead><tr><th>نوع سطح</th><th>قیمت (ریال)</th><th>فاصله از قیمت</th><th>تعداد برخورد</th><th>قدرت نسبی</th></tr></thead><tbody>'+levelRows(sr.supports,'حمایت')+levelRows(sr.resistances,'مقاومت')+'</tbody></table></div>':'<p class="warn">'+esc(sr.reason||'برای این نماد تاریخچه کامل کافی نیست؛ سطحی تخمین زده نمی‌شود.')+'</p>');
  const t=x.technical||{};
  $('srReadout').innerHTML+=renderEntryStageChecks(x);
- $('srReadout').innerHTML+=renderPriceAction(cs,x,'روزانه');
+ $('srReadout').innerHTML+=renderPriceAction(cs,x,'روزانه',true);
  const weeklyPriceBars=aggregateDailyCandlesToHigher(x.candles,'1w');
  $('srReadout').innerHTML+=renderPriceAction(weeklyPriceBars,x,'هفتگی');
  $('indicatorReadout').innerHTML='<span class="stat">RSI(14)<b>'+fmt(t.rsi14)+'</b></span><span class="stat">MACD<b>'+(t.macd===undefined?'—':Number(t.macd).toFixed(2))+'</b></span><span class="stat">Signal<b>'+(t.macdSignal===undefined?'—':Number(t.macdSignal).toFixed(2))+'</b></span><span class="stat">MA20<b>'+fmt(t.sma20)+'</b></span><span class="stat">MA50<b>'+fmt(t.sma50)+'</b></span><span class="stat">ADX(14)<b>'+fmt(t.adx14)+'</b></span><span class="stat">حجم نسبی ۳۰روزه<b>'+fmt(t.relativeVolume30)+'×</b></span><span class="stat">امتیاز تکنیکال<b>'+fmt(t.score)+'/100</b></span><span class="stat">روند بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">تأیید صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">قدرت نسبی صنعت ۵روزه<b>'+fmt(t.industryContext?.relativeStrength5dPct)+'٪</b></span><span class="stat">شکست سقف ۲۰روزه<b>'+(t.breakout20?'بله':'خیر')+'</b></span><span class="stat">وضعیت پولبک<b>'+(t.pullbackStatus==='ready'?'آماده بررسی':t.pullbackStatus==='watch'?'زیر نظر':t.pullbackStatus==='invalid'?'شکست کف ساختاری':t.pullbackStatus==='unavailable'?'داده ناکافی':'تشکیل نشده')+'</b></span><span class="stat">عمق اصلاح<b>'+fmt(t.pullbackDepthPct)+'٪</b></span><span class="stat">دلیل وضعیت پولبک<b>'+esc(t.pullbackReason||'—')+'</b></span>';
