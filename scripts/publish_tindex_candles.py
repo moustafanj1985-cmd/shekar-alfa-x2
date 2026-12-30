@@ -251,10 +251,18 @@ def main():
         except Exception:
             pass
     same_market_day = previous_status.get("marketDate") == market_date
+    instrument_map = {}
+    if INSTRUMENT_MAP_FILE.exists():
+        try:
+            saved_map = json.loads(INSTRUMENT_MAP_FILE.read_text(encoding="utf-8"))
+            instrument_map = saved_map.get("instruments") or {}
+        except Exception:
+            instrument_map = {}
     success, failed, skipped, total = 0, [], 0, 0
     daily_bars_total, median_gaps = 0, []
     pending = []
     worker_local = threading.local()
+    started_at = time.monotonic()
 
     for row in market:
         isin = str(row.get("instrumentIsin") or "").strip()
@@ -277,24 +285,29 @@ def main():
                     continue
             except Exception:
                 pass
-        pending.append((row, symbol, isin, target))
+        mapped = instrument_map.get(isin) or {}
+        cached_ins_code = (
+            str(mapped.get("insCode") or "").strip()
+            if str(mapped.get("symbol") or "") == symbol else ""
+        )
+        pending.append((row, symbol, isin, target, cached_ins_code))
 
     def fetch_and_store(item):
-        row, symbol, isin, target = item
+        row, symbol, isin, target, cached_ins_code = item
         # Each worker owns its own requests.Session; sharing a Session across
         # threads can corrupt connection state and is not thread-safe.
         if not hasattr(worker_local, "session"):
             worker_local.session = create_session()
         try:
-            ins_code, candles, cadence = fetch_symbol_daily(
-                worker_local.session, symbol, isin, market_date
+            ins_code, candles, cadence, provider = fetch_symbol_daily(
+                worker_local.session, symbol, isin, market_date, cached_ins_code
             )
             record = {
                 "dataVersion": DATA_VERSION,
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "TSETMC CDN ClosingPrice/GetChartData/{insCode}/D",
+                "source": "TSETMC CDN ClosingPrice/" + provider,
                 "interval": "daily", "historyRange": "all-available",
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -307,8 +320,9 @@ def main():
             )
             temp.replace(target)
             time.sleep(PAUSE_SECONDS)
-            return {"ok": True, "bars": len(candles),
-                    "medianGap": cadence.get("medianCalendarGapDays")}
+            return {"ok": True, "bars": len(candles), "insCode": ins_code,
+                    "medianGap": cadence.get("medianCalendarGapDays"),
+                    "provider": provider}
         except Exception as exc:
             time.sleep(PAUSE_SECONDS)
             return {"ok": False, "isin": isin, "symbol": symbol,
@@ -316,7 +330,7 @@ def main():
 
     # Bounded parallelism reduces the full-market refresh wall time while
     # retaining per-symbol validation, retries, and atomic cache replacement.
-    max_workers = 6
+    max_workers = max(4, min(12, int(os.environ.get('DAILY_CANDLE_WORKERS', '10'))))
     completed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(fetch_and_store, item) for item in pending]
