@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
+from candle_validation import validate_daily_cache_payload
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -212,10 +213,11 @@ def main():
         if same_market_day and target.exists():
             try:
                 cached = json.loads(target.read_text(encoding="utf-8"))
-                if (cached.get("dataVersion") == DATA_VERSION
-                        and cached.get("marketDate") == market_date
-                        and cached.get("interval") == "daily"
-                        and cached.get("frequencyValidated") is True):
+                cache_valid, cache_reason = validate_daily_cache_payload(
+                    cached, expected_isin=isin, market_date=market_date,
+                    max_age_days=0, min_count=50,
+                )
+                if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
                     daily_bars_total += int(cached.get("candleCount") or 0)
                     continue
