@@ -332,7 +332,8 @@ def main():
             )
             temp.replace(target)
             time.sleep(PAUSE_SECONDS)
-            return {"ok": True, "bars": len(candles), "insCode": ins_code,
+            return {"ok": True, "isin": isin, "symbol": symbol,
+                    "bars": len(candles), "insCode": ins_code,
                     "medianGap": cadence.get("medianCalendarGapDays"),
                     "provider": provider}
         except Exception as exc:
