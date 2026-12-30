@@ -726,17 +726,20 @@ function aggregateDailyCandlesToHigher(candles,tf){
   if(!Number.isFinite(d.getTime()))continue;
   let key;
   if(tf==='1w'){
-   const day=(d.getUTCDay()+6)%7, monday=new Date(d);monday.setUTCDate(d.getUTCDate()-day);
+   const day=(d.getUTCDay()+6)%7,monday=new Date(d);monday.setUTCDate(d.getUTCDate()-day);
    key=monday.toISOString().slice(0,10);
   }else key=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(candle);
  }
- return [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([key,arr])=>({
+ const minDailyBars=tf==='1w'?3:12;
+ const higher=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([key,arr])=>({
   time:key,open:Number(arr[0].open),high:Math.max(...arr.map(v=>Number(v.high))),
   low:Math.min(...arr.map(v=>Number(v.low))),close:Number(arr.at(-1).close),
   volume:arr.reduce((s,v)=>s+(Number(v.volume)||0),0),sourceCount:arr.length
- })).filter(v=>v.open>0&&v.high>0&&v.low>0&&v.close>0);
+ })).filter(v=>v.open>0&&v.high>0&&v.low>0&&v.close>0&&v.sourceCount>=minDailyBars);
+ // Weekly/monthly analysis is withheld until at least eight populated periods exist.
+ return higher.length>=8?higher:[];
 }
 function renderVolumePanel(bars,label='حجم معاملات'){
  const values=bars.map(b=>Math.max(0,Number(b.volume)||0)),max=Math.max(1,...values),W=900,H=112,p=30,base=82,usable=62;
@@ -760,7 +763,7 @@ function validateDailyCandlePayload(payload,expectedIsin){
   if(String(payload.isin||'').toUpperCase()!==String(expectedIsin||'').toUpperCase())
    return {ok:false,reason:'شناسه ISIN فایل کندل با نماد انتخابی یکسان نیست.'};
   const candles=Array.isArray(payload.candles)?payload.candles:[];
-  if(candles.length<50||Number(payload.candleCount)!==candles.length)
+  if(candles.length<3||Number(payload.candleCount)!==candles.length)
    return {ok:false,reason:'تعداد کندل روزانه معتبر کافی نیست.'};
   const dates=[];
   for(const c of candles){
@@ -782,7 +785,9 @@ function validateDailyCandlePayload(payload,expectedIsin){
   const recentDates=parsed.slice(-41),gaps=recentDates.slice(1).map((v,i)=>(v-recentDates[i])/dayMs).filter(v=>v>0).sort((a,b)=>a-b);
   const median=gaps.length%2?gaps[(gaps.length-1)/2]:(gaps[gaps.length/2-1]+gaps[gaps.length/2])/2;
   const recent=parsed.filter(v=>v>=parsed.at(-1)-60*dayMs).length;
-  if(!Number.isFinite(median)||median>3.5||recent<12)
+  const historySpanDays=(parsed.at(-1)-parsed[0])/dayMs;
+   const minimumRecent=historySpanDays<=60?Math.min(12,parsed.length):12;
+   if(!Number.isFinite(median)||median>4.5||recent<minimumRecent)
    return {ok:false,reason:'تناوب داده روزانه نیست؛ احتمالاً فایل هفتگی یا ناقص است.'};
   const marketDate=Date.parse(String(payload.marketDate||'')+'T00:00:00Z'),latest=parsed.at(-1);
   if(!Number.isFinite(marketDate)||latest>marketDate||marketDate-latest>4*dayMs)
@@ -837,7 +842,7 @@ async function drawSelectedChart(){
   $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است.';
   return;
  }
- if(!x.candles||x.candles.length<20){$('priceChart').innerHTML='<p class="warn">برای '+esc(x.name)+' هنوز حداقل ۲۰ کندل کامل روزانه دریافت نشده؛ نمودار و سطوح معتبر پس از دریافت تاریخچه نمایش داده می‌شود.</p>';$('indicatorReadout').innerHTML='';const sr0=x.supportResistance||{};$('srReadout').innerHTML=sr0.available?'سطوح محاسبه‌شده در جدول زیر موجودند.':'<span class=warn>'+esc(sr0.reason||'داده کافی برای محاسبه حمایت و مقاومت وجود ندارد.')+'</span>';return}
+ if(!x.candles||x.candles.length<3){$('priceChart').innerHTML='<p class="warn">برای '+esc(x.name)+' هنوز حداقل ۳ کندل روزانه معتبر دریافت نشده؛ تاریخچه نماد کوتاه یا ناکافی است.</p>';$('indicatorReadout').innerHTML='';const sr0=x.supportResistance||{};$('srReadout').innerHTML=sr0.available?'سطوح محاسبه‌شده در جدول زیر موجودند.':'<span class=warn>'+esc(sr0.reason||'داده کافی برای محاسبه حمایت و مقاومت وجود ندارد.')+'</span>';return}
  const cs=getChartWindow(x.candles),vals=cs.map(c=>Number(c.close)),W=900,H=260,pad=30;
  const sr=x.supportResistance||{},plan=entryPlan(x);
  const candleLo=Math.min(...cs.map(c=>Number(c.low))),candleHi=Math.max(...cs.map(c=>Number(c.high)));
