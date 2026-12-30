@@ -417,10 +417,10 @@ function intradayReportSummary(report,displayed){
 }
 function hasTfPass(x,tf){
  const t=x?.intraday?.timeframes?.[tf];
- return Boolean(t&&t.available===true&&t.pass===true);
+ return Boolean(x?.intraday?.intradayComplete===true&&t&&t.available===true&&t.pass===true);
 }
 function isIntradayIncompleteOrError(x){
- if(!x?.intraday||x.intraday.error)return true;
+ if(!x?.intraday||x.intraday.error||x.intraday.intradayComplete!==true)return true;
  const tf45=x.intraday.timeframes?.['45m'],tf15=x.intraday.timeframes?.['15m'];
  return !tf45||!tf15||tf45.error||tf15.error||tf45.available!==true||tf15.available!==true||typeof tf45.pass!=='boolean'||typeof tf15.pass!=='boolean';
 }
