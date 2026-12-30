@@ -163,6 +163,27 @@ class DailyCandleTests(unittest.TestCase):
         self.assertEqual(first["volume"], 35)
         self.assertFalse(first["partial"])
 
+    def test_45m_requires_all_five_candles_used_by_its_average(self):
+        four_bars = [
+            {"time": f"2026-12-29T{9+i:02d}:00:00+03:30",
+             "open": 100+i, "high": 102+i, "low": 99+i,
+             "close": 101+i, "volume": 100, "partial": False}
+            for i in range(4)
+        ]
+        result = analyze_intraday_bars(four_bars, "45m")
+        self.assertFalse(result["available"])
+        self.assertEqual(result["candleCount"], 4)
+
+        five_bars = four_bars + [{
+            "time": "2026-12-29T13:00:00+03:30",
+            "open": 104, "high": 106, "low": 103,
+            "close": 105, "volume": 100, "partial": False,
+        }]
+        result = analyze_intraday_bars(five_bars, "45m")
+        self.assertTrue(result["available"])
+        self.assertEqual(result["candleCount"], 5)
+        self.assertEqual(result["smaShort"], 103)
+
     def test_partial_intraday_bar_is_not_used_for_confirmation(self):
         bars = []
         for i in range(5):
