@@ -1,1 +1,1 @@
-{"status":"success","lastAttemptAtUtc":"2026-12-30T14:46:23.184354+00:00","lastSuccessAtUtc":"2026-12-30T14:46:23.184354+00:00","lastSuccessMarketDate":"2026-12-30","marketSource":"Agah market/instrumentInfo","marketCount":746,"error":null}
+{"status":"failed","lastAttemptAtUtc":"2026-12-30T15:09:51.134359+00:00","lastSuccessAtUtc":"2026-12-30T14:46:23.184354+00:00","lastSuccessMarketDate":"2026-12-30","marketSource":"Agah market/instrumentInfo","marketCount":746,"error":"market: request or JSON validation failed (RuntimeError)"}
