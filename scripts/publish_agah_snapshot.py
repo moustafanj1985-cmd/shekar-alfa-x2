@@ -791,6 +791,34 @@ def audit_ticks(ticks, sample_limit=3):
     }
 
 
+def check_intraday_session_volume(bars_5m, official_volume):
+    """Compare complete 5m trade-derived volume with independent daily TSETMC volume."""
+    import math
+
+    try:
+        official = float(official_volume)
+    except (TypeError, ValueError, OverflowError):
+        return "unknown"
+    if not math.isfinite(official) or official <= 0:
+        return "unknown"
+
+    total = 0.0
+    for bar in bars_5m or []:
+        if not isinstance(bar, dict) or bar.get("partial"):
+            continue
+        try:
+            volume = float(bar.get("volume"))
+        except (TypeError, ValueError, OverflowError):
+            return "unknown"
+        if not math.isfinite(volume) or volume < 0:
+            return "unknown"
+        total += volume
+
+    if not math.isfinite(total):
+        return "unknown"
+    return "complete" if round(total) == round(official) else "mismatch"
+
+
 def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, now_minute):
     by_trade = {}
     for tick in ticks or []:
@@ -911,6 +939,12 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     if not isinstance(cached_sessions, dict):
         cached_sessions = {}
     all_bars = {"45m": [], "15m": [], "5m": []}
+    daily_volume_by_date = {
+        str(c.get("time", ""))[:10]: c.get("volume")
+        for c in (daily_candles or [])
+        if isinstance(c, dict) and len(str(c.get("time", ""))[:10]) == 10
+    }
+    session_status = {}
     total_ticks = 0
     days_with_trades = 0
     diagnostics = []
@@ -941,6 +975,15 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
                 "tickAudit": raw_tick_audit,
             }
             time.sleep(0.08)
+        session_closed = date_text < today_text or (
+            date_text == today_text and now_minute >= 12 * 60 + 30
+        )
+        if session_closed:
+            official_volume = daily_volume_by_date.get(date_text)
+            session_status[date_text] = check_intraday_session_volume(
+                session_bars.get("5m") or [],
+                official_volume,
+            )
         if isinstance(raw_tick_audit, dict):
             tick_audits.append({"date": date_text, **raw_tick_audit})
         if tick_count:
@@ -959,7 +1002,12 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     if not total_ticks:
         raise RuntimeError("برای جلسات انتخاب‌شده ریزمعامله دریافت نشد؛ " + " | ".join(diagnostics[-6:]))
     return {
-        "dailyConfirmed": True, "insCode": ins_code, "tickCount": total_ticks,
+        "dailyConfirmed": True,
+        "intradayComplete": bool(session_status) and all(
+            status == "complete" for status in session_status.values()
+        ),
+        "intradaySessions": session_status,
+        "insCode": ins_code, "tickCount": total_ticks,
         "tickAudit": {
             "sessions": tick_audits,
             "total": sum(x.get("total", 0) for x in tick_audits),
