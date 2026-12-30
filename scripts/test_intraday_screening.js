@@ -84,8 +84,12 @@ assert(renderFunction.includes("f==='intraday'||((!industry||x.industryKey===ind
   'scenario 4: intraday results must display full-market passes regardless of UI filters');
 const scanFunction = extractFunction('ensureIntradayForScan');
 assert(scanFunction.includes('const historySessions=20') &&
-       scanFunction.includes('loadIntradayForSelected(x,-1,true,true,historySessions)'),
-  'scenario 5: intraday scan must use 20 sessions for 45m/15m confirmation');
+       scanFunction.includes('x.intraday?.dailyConfirmed===true') &&
+       scanFunction.includes('loadIntradayForSelected(x,-1,true,false,historySessions)'),
+  'scenario 5: intraday scan must reuse fresh server candles before browser fallback');
+assert(source.includes('backendDate===dailyDate') &&
+       source.includes("backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k])"),
+  'scenario 6: server intraday data must match the selected symbol daily candle date');
 const emptyFn = new Function('intradayState','esc','fmt','instruments','intradayReportSummary',
   extractFunction('emptyReportMessage') + '; return emptyReportMessage("intraday");');
 const emptyRow = emptyFn({lastReport:{totalMarket:743,technicalOpportunities:10,intradayChecked:10,
