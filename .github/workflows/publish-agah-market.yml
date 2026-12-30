@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      INTRADAY_ENABLED: "0"
+      INTRADAY_ENABLED: "1"
       INTRADAY_MAX_SYMBOLS: "15"
       INTRADAY_HISTORY_SESSIONS: "20"
       CACHE_VERSION: "v1"
