@@ -234,6 +234,18 @@ def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None)
     return ins_code, candles[-1300:], cadence, provider
 
 
+def _valid_daily_file(path, isin, market_date):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        valid, _ = validate_daily_cache_payload(
+            payload, expected_isin=isin, market_date=market_date,
+            max_age_days=4, min_count=50,
+        )
+        return valid
+    except Exception:
+        return False
+
+
 def main():
     if not MARKET_FILE.exists():
         raise RuntimeError("data/market.json is missing; publish the market snapshot first")
@@ -406,9 +418,10 @@ def main():
         "successfulSymbols": success,
         "symbolsWith50PlusCandles": sum(
             1 for row in market
-            if (CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).exists()
-            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("dataVersion") == DATA_VERSION
-            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("candleCount", 0) >= 50
+            if _valid_daily_file(
+                CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
+                str(row.get("instrumentIsin") or ""), market_date,
+            )
         ),
         "failedCount": len(failed), "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
@@ -416,6 +429,9 @@ def main():
         "skippedCount": skipped, "failed": failed[:100],
         "averageMedianCalendarGapDays": round(statistics.mean(median_gaps), 2) if median_gaps else None,
         "totalDailyBars": daily_bars_total,
+        "instrumentMapCount": len(instrument_map),
+        "workers": max_workers,
+        "elapsedSeconds": round(time.monotonic() - started_at, 1),
     }
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
