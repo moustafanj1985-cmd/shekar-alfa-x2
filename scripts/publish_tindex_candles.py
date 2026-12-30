@@ -6,6 +6,7 @@ an interval=daily request. This collector now uses TSETMC's daily ChartData
 endpoint directly and rejects histories whose cadence is not genuinely daily.
 """
 import json
+import os
 import statistics
 import time
 import threading
@@ -183,6 +184,107 @@ def fetch_symbol_daily(session, symbol, isin, market_date):
     return ins_code, candles, cadence
 
 
+
+def fetch_brsapi_daily(symbol, isin, market_date):
+    """Independent BrsApi history provider; requires BRS_API_KEY repository secret."""
+    api_key = os.getenv("BRS_API_KEY") or os.getenv("TSETMC_API_KEY")
+    if not api_key:
+        raise RuntimeError("BRS_API_KEY is not configured")
+    try:
+        import jdatetime
+    except ImportError as exc:
+        raise RuntimeError("jdatetime dependency is unavailable") from exc
+
+    response = requests.get(
+        "https://Api.BrsApi.ir/Tsetmc/History.php",
+        params={"key": api_key, "type": "0", "l18": symbol},
+        headers={"User-Agent": HEADERS["User-Agent"], "Accept": "application/json"},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if isinstance(payload, dict):
+        rows = payload.get("data") or payload.get("history") or payload.get("result") or []
+    else:
+        rows = payload
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("BrsApi returned no daily history rows")
+
+    candles = []
+    for row in rows:
+        raw_date = str(row.get("date") or "").strip()
+        try:
+            parts = raw_date.replace("/", "-").split("-")
+            if len(parts) != 3:
+                continue
+            year, month, day = map(int, parts)
+            if year < 1700:
+                gregorian = jdatetime.date(year, month, day).togregorian()
+            else:
+                gregorian = date(year, month, day)
+            day_text = gregorian.isoformat()
+        except (TypeError, ValueError):
+            continue
+
+        def val(key):
+            try:
+                x = float(row.get(key))
+                return x if x > 0 else None
+            except (TypeError, ValueError):
+                return None
+
+        op, hi, lo, close = val("pf"), val("pmax"), val("pmin"), val("pc")
+        if None in (op, hi, lo, close) or lo > min(op, close) or hi < max(op, close) or lo > hi:
+            continue
+        candles.append({
+            "time": day_text, "open": op, "high": hi, "low": lo, "close": close,
+            "volume": val("tvol"), "value": val("tval"), "partial": False,
+        })
+
+    candles.sort(key=lambda x: x["time"])
+    candles = list({c["time"]: c for c in candles}.values())
+    if not candles:
+        raise RuntimeError("BrsApi had no complete OHLC rows")
+    latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
+    target = datetime.strptime(market_date, "%Y-%m-%d").date()
+    age = (target - latest).days
+    if age < 0 or age > 14:
+        raise RuntimeError(f"BrsApi history is stale or future-dated: {candles[-1]['time']}")
+    ok, reason, cadence = validate_daily_cadence(candles)
+    if not ok:
+        raise RuntimeError("BrsApi: " + reason + ": " + json.dumps(cadence, ensure_ascii=False))
+    return "brsapi:" + str(isin), candles[-1300:], cadence
+
+
+def fetch_best_daily(symbol, isin, market_date, tsetmc_session):
+    """Race independent providers; publish the first fully validated daily series."""
+    providers = []
+    if os.getenv("BRS_API_KEY") or os.getenv("TSETMC_API_KEY"):
+        providers.append(("BrsApi", lambda: fetch_brsapi_daily(symbol, isin, market_date)))
+    providers.append(("TSETMC-CDN", lambda: fetch_symbol_daily(
+        tsetmc_session, symbol, isin, market_date
+    )))
+    pool = ThreadPoolExecutor(max_workers=len(providers))
+    futures = {pool.submit(fn): name for name, fn in providers}
+    errors = []
+    try:
+        for future in as_completed(futures):
+            provider = futures[future]
+            try:
+                result = future.result()
+                for other in futures:
+                    if other is not future:
+                        other.cancel()
+                pool.shutdown(wait=False, cancel_futures=True)
+                return provider, result
+            except Exception as exc:
+                errors.append(f"{provider}: {str(exc)[:180]}")
+        raise RuntimeError("All daily history providers failed: " + " | ".join(errors))
+    finally:
+        # Do not block a successful fast provider on a slower fallback server.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def main():
     if not MARKET_FILE.exists():
         raise RuntimeError("data/market.json is missing; publish the market snapshot first")
@@ -235,15 +337,15 @@ def main():
         if not hasattr(worker_local, "session"):
             worker_local.session = create_session()
         try:
-            ins_code, candles, cadence = fetch_symbol_daily(
-                worker_local.session, symbol, isin, market_date
+            provider, (ins_code, candles, cadence) = fetch_best_daily(
+                symbol, isin, market_date, worker_local.session
             )
             record = {
                 "dataVersion": DATA_VERSION,
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "TSETMC CDN ClosingPrice/GetChartData/{insCode}/D",
+                "source": provider,
                 "interval": "daily", "historyRange": "all-available",
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -265,7 +367,7 @@ def main():
 
     # Bounded parallelism reduces the full-market refresh wall time while
     # retaining per-symbol validation, retries, and atomic cache replacement.
-    max_workers = 6
+    max_workers = 10
     completed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(fetch_and_store, item) for item in pending]
