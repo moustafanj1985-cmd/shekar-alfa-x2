@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Check Python syntax
         run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_security.py scripts/test_candle_integrity.py
       - name: Test local privacy and request protections
