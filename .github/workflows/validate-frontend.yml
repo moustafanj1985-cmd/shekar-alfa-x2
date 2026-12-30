@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check Python syntax
-        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_security.py
+        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_security.py scripts/test_candle_integrity.py
       - name: Test local privacy and request protections
         run: python scripts/test_security.py
       - name: Extract inline JavaScript
@@ -27,3 +27,5 @@ jobs:
         run: node --check /tmp/shekar-alfa-x2-inline.js
       - name: Test intraday screening scenarios
         run: node scripts/test_intraday_screening.js
+      - name: Test daily and intraday candle integrity
+        run: python scripts/test_candle_integrity.py
