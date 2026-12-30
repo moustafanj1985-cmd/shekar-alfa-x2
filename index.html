@@ -202,6 +202,11 @@ function entryPlan(x){
   const detail=unavailable.map(([key,label])=>label+': '+(frames[key]?.reason||'داده دریافت نشده')).join(' | ');
   return {status:'در انتظار تأیید درون‌روزی',reason:detail||'داده تأیید چندتایم‌فریمی هنوز منتشر نشده'};
  }
+ if(x.intraday?.intradayComplete!==true){
+  const sessions=x.intraday?.intradaySessions||{};
+  const states=Object.entries(sessions).map(([day,state])=>day+': '+state).join(' | ');
+  return {status:'حجم ریزمعاملات تأیید نشد',reason:states||'تطبیق حجم ۵ دقیقه‌ای با حجم رسمی روزانه برای جلسات بسته‌شده تأیید نشده است'};
+ }
  const failed=ordered.find(([key])=>!frames[key].pass);
  if(failed)return {status:'تأیید ورود در '+failed[1]+' رد شد',reason:frames[failed[0]].reason||'شرط این مرحله برقرار نیست'};
  const supports=(sr.supports||[]).filter(v=>num(v.price)&&v.price<price).sort((a,b)=>b.price-a.price);
@@ -295,7 +300,8 @@ function renderIntradayReadout(x){
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
  if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">برای مشاهده تایم‌های درون‌روزی، یکی از گزینه‌های ۴۵، ۱۵ یا ۵ دقیقه را بالای نمودار انتخاب کن.</div>';return;}
  const frames=x.intraday.timeframes;
- $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>وضعیت داده‌های درون‌روزی '+esc(x.name)+'</b><br>'+labels.map(([key,label])=>{
+ const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد': 'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
+ $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>وضعیت داده‌های درون‌روزی '+esc(x.name)+'</b><div class="muted">'+volumeCheck+'</div><br>'+labels.map(([key,label])=>{
   const v=frames[key],state=!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
   return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(v?.reason||'')+'</small></span>';
  }).join('')+'</div>';
