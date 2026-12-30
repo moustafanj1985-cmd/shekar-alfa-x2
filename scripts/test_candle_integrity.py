@@ -308,6 +308,42 @@ class DailyCandleTests(unittest.TestCase):
         self.assertEqual(candles[-1]["value"], 10000069)
         self.assertTrue(meta["medianCalendarGapDays"] <= 3.5)
 
+    def test_tsetmc_daily_list_payload_decodes_to_daily_ohlcv(self):
+        dates = iran_sessions(date(2026, 9, 1), 70)
+        rows = []
+        for i, d in enumerate(dates):
+            base = 2000 + i
+            rows.append({
+                "dEven": int(d.strftime("%Y%m%d")),
+                "priceFirst": base, "priceMax": base + 12,
+                "priceMin": base - 7, "pClosing": base + 4,
+                "qTotTran5J": 20000 + i, "qTotCap": 20000000 + i,
+            })
+        candles, meta = decode_tsetmc_daily(
+            {"closingPriceDaily": rows}, dates[-1].isoformat()
+        )
+        self.assertEqual(len(candles), 70)
+        self.assertEqual(candles[0]["open"], 2000)
+        self.assertEqual(candles[-1]["close"], 2073)
+        self.assertEqual(candles[-1]["volume"], 20069)
+        self.assertLessEqual(meta["medianCalendarGapDays"], 3.5)
+
+    def test_weekly_daily_list_payload_is_rejected(self):
+        dates = [date(2026, 1, 3) + timedelta(days=7 * i) for i in range(60)]
+        rows = []
+        for i, d in enumerate(dates):
+            base = 1000 + i
+            rows.append({
+                "dEven": int(d.strftime("%Y%m%d")),
+                "priceFirst": base, "priceMax": base + 10,
+                "priceMin": base - 5, "pClosing": base + 4,
+                "qTotTran5J": 10000, "qTotCap": 1000000,
+            })
+        with self.assertRaises(RuntimeError):
+            decode_tsetmc_daily(
+                {"closingPriceDaily": rows}, dates[-1].isoformat()
+            )
+
     def test_intraday_bars_are_built_from_real_ticks(self):
         ticks = [
             {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 1},

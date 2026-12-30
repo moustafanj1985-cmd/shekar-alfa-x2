@@ -6,6 +6,7 @@ an interval=daily request. This collector now uses TSETMC's daily ChartData
 endpoint directly and rejects histories whose cadence is not genuinely daily.
 """
 import json
+import os
 import statistics
 import time
 import threading
@@ -22,10 +23,11 @@ from urllib3.util.retry import Retry
 MARKET_FILE = Path("data/market.json")
 CANDLE_DIR = Path("data/candles")
 STATUS_FILE = Path("data/candles-status.json")
+INSTRUMENT_MAP_FILE = Path("data/tsetmc-instrument-map.json")
 INDICES_FILE = Path("data/indices.json")
 BASE = "https://cdn.tsetmc.com/api"
-PAUSE_SECONDS = 0.12
-TIMEOUT = (8, 25)
+PAUSE_SECONDS = 0.05
+TIMEOUT = (4, 12)
 DATA_VERSION = 2
 
 HEADERS = {
@@ -53,7 +55,7 @@ SECTOR_INDEX_SLUGS = [
 
 def create_session():
     retry = Retry(
-        total=3, connect=3, read=2, backoff_factor=0.7,
+        total=1, connect=1, read=1, backoff_factor=0.4,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=("GET",), raise_on_status=False,
     )
@@ -113,24 +115,39 @@ def validate_daily_cadence(candles):
 
 
 def decode_tsetmc_daily(payload, market_date):
-    records = payload.get("closingPriceChartData") if isinstance(payload, dict) else None
+    """Decode daily OHLCV from either ChartData or the daily closing-price list."""
+    records = None
+    if isinstance(payload, dict):
+        for key in ("closingPriceChartData", "closingPriceDaily", "instrumentCalendar"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list) and candidate:
+                records = candidate
+                break
     if not isinstance(records, list) or not records:
-        raise RuntimeError("TSETMC ChartData پاسخ closingPriceChartData خالی داد")
+        raise RuntimeError("TSETMC پاسخ تاریخچه روزانه خالی یا با ساختار ناشناخته بود")
     candles = []
     for row in records:
-        day = parse_date(row.get("dEven") or row.get("date"))
+        if not isinstance(row, dict):
+            continue
+        day = parse_date(
+            row.get("dEven") or row.get("dEvenR") or row.get("date")
+            or row.get("devenrlc") or row.get("DEven")
+        )
         if not day:
             continue
-        op = number(row, "pFirst", "priceFirst", "open")
-        hi = number(row, "pMax", "priceMax", "high")
-        lo = number(row, "pMin", "priceMin", "low")
-        close = number(row, "pClosing", "closingPrice", "close", "pDrCotVal")
+        op = number(row, "pFirst", "priceFirst", "firstPrice", "firstprice", "open")
+        hi = number(row, "pMax", "priceMax", "maxValue", "highValue", "high")
+        lo = number(row, "pMin", "priceMin", "minValue", "lowValue", "low")
+        close = number(
+            row, "pClosing", "closingPrice", "closingprice", "close",
+            "pDrCotVal", "lastPrice",
+        )
         if None in (op, hi, lo, close):
             continue
         if lo > min(op, close) or hi < max(op, close) or lo > hi:
             continue
-        volume = number(row, "qTotTran5J", "tradeVolume", "volume")
-        value = number(row, "qTotCap", "tradeValue", "value")
+        volume = number(row, "qTotTran5J", "tradeVolume", "tradevolume", "volume")
+        value = number(row, "qTotCap", "tradeValue", "tradevalue", "value")
         candles.append({
             "time": day, "open": op, "high": hi, "low": lo, "close": close,
             "volume": volume, "value": value, "partial": False,
@@ -139,7 +156,7 @@ def decode_tsetmc_daily(payload, market_date):
     deduped = {c["time"]: c for c in candles}
     candles = list(deduped.values())
     if not candles:
-        raise RuntimeError("TSETMC ChartData هیچ کندل OHLC معتبر نداشت")
+        raise RuntimeError("TSETMC هیچ کندل OHLC معتبر نداشت")
 
     latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
     target = datetime.strptime(market_date, "%Y-%m-%d").date()
@@ -149,8 +166,6 @@ def decode_tsetmc_daily(payload, market_date):
     if age > 14:
         raise RuntimeError(f"آخرین کندل بیش از ۱۴ روز قدیمی است: {candles[-1]['time']}")
 
-    # During the live session, the current daily bar is incomplete and must
-    # never participate in completed-daily technical confirmations.
     try:
         from zoneinfo import ZoneInfo
         now = datetime.now(ZoneInfo("Asia/Tehran"))
@@ -165,22 +180,70 @@ def decode_tsetmc_daily(payload, market_date):
     return candles[-1300:], cadence
 
 
-def fetch_symbol_daily(session, symbol, isin, market_date):
+def resolve_ins_code(session, symbol, isin):
     search_url = BASE + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
     search = session.get(search_url, timeout=TIMEOUT)
     search.raise_for_status()
     matches = (search.json() or {}).get("instrumentSearch") or []
-    exact = [x for x in matches if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()]
+    exact = [
+        x for x in matches
+        if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()
+    ]
     if not exact:
-        exact = [x for x in matches if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()]
+        exact = [
+            x for x in matches
+            if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()
+        ]
     if not exact or not exact[0].get("insCode"):
         raise RuntimeError("تطبیق دقیق نماد/ISIN در TSETMC ناموفق بود")
-    ins_code = str(exact[0]["insCode"])
-    url = BASE + "/ClosingPrice/GetChartData/" + ins_code + "/D"
-    response = session.get(url, timeout=TIMEOUT)
-    response.raise_for_status()
-    candles, cadence = decode_tsetmc_daily(response.json(), market_date)
-    return ins_code, candles, cadence
+    return str(exact[0]["insCode"])
+
+
+def fetch_daily_payload(session, ins_code, market_date):
+    """Try the OHLC chart route, then the daily closing-price list route."""
+    errors = []
+    endpoints = (
+        ("ChartData", BASE + "/ClosingPrice/GetChartData/" + str(ins_code) + "/D"),
+        ("DailyList", BASE + "/ClosingPrice/GetClosingPriceDailyList/" + str(ins_code) + "/0"),
+    )
+    for label, url in endpoints:
+        try:
+            response = session.get(url, timeout=TIMEOUT)
+            response.raise_for_status()
+            candles, cadence = decode_tsetmc_daily(response.json(), market_date)
+            return candles, cadence, label
+        except Exception as exc:
+            errors.append(label + ": " + str(exc)[:160])
+    raise RuntimeError("هیچ مسیر تاریخچه روزانه OHLC معتبر نبود؛ " + " | ".join(errors))
+
+
+def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
+    ins_code = str(cached_ins_code or "").strip()
+    if not ins_code:
+        ins_code = resolve_ins_code(session, symbol, isin)
+    try:
+        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
+    except Exception as first_error:
+        if not cached_ins_code:
+            raise
+        refreshed_code = resolve_ins_code(session, symbol, isin)
+        if refreshed_code == ins_code:
+            raise first_error
+        ins_code = refreshed_code
+        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
+    return ins_code, candles[-1300:], cadence, provider
+
+
+def _valid_daily_file(path, isin, market_date):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        valid, _ = validate_daily_cache_payload(
+            payload, expected_isin=isin, market_date=market_date,
+            max_age_days=4, min_count=50,
+        )
+        return valid
+    except Exception:
+        return False
 
 
 def main():
@@ -200,10 +263,18 @@ def main():
         except Exception:
             pass
     same_market_day = previous_status.get("marketDate") == market_date
+    instrument_map = {}
+    if INSTRUMENT_MAP_FILE.exists():
+        try:
+            saved_map = json.loads(INSTRUMENT_MAP_FILE.read_text(encoding="utf-8"))
+            instrument_map = saved_map.get("instruments") or {}
+        except Exception:
+            instrument_map = {}
     success, failed, skipped, total = 0, [], 0, 0
     daily_bars_total, median_gaps = 0, []
     pending = []
     worker_local = threading.local()
+    started_at = time.monotonic()
 
     for row in market:
         isin = str(row.get("instrumentIsin") or "").strip()
@@ -218,32 +289,42 @@ def main():
                 cached = json.loads(target.read_text(encoding="utf-8"))
                 cache_valid, _ = validate_daily_cache_payload(
                     cached, expected_isin=isin, market_date=market_date,
-                    max_age_days=0, min_count=50,
+                    max_age_days=4, min_count=50,
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
                     daily_bars_total += int(cached.get("candleCount") or 0)
+                    if cached.get("insCode"):
+                        instrument_map[isin] = {
+                            "symbol": symbol, "insCode": str(cached["insCode"]),
+                            "updatedAtUtc": cached.get("fetchedAtUtc"),
+                        }
                     continue
             except Exception:
                 pass
-        pending.append((row, symbol, isin, target))
+        mapped = instrument_map.get(isin) or {}
+        cached_ins_code = (
+            str(mapped.get("insCode") or "").strip()
+            if str(mapped.get("symbol") or "") == symbol else ""
+        )
+        pending.append((row, symbol, isin, target, cached_ins_code))
 
     def fetch_and_store(item):
-        row, symbol, isin, target = item
+        row, symbol, isin, target, cached_ins_code = item
         # Each worker owns its own requests.Session; sharing a Session across
         # threads can corrupt connection state and is not thread-safe.
         if not hasattr(worker_local, "session"):
             worker_local.session = create_session()
         try:
-            ins_code, candles, cadence = fetch_symbol_daily(
-                worker_local.session, symbol, isin, market_date
+            ins_code, candles, cadence, provider = fetch_symbol_daily(
+                worker_local.session, symbol, isin, market_date, cached_ins_code
             )
             record = {
                 "dataVersion": DATA_VERSION,
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "TSETMC CDN ClosingPrice/GetChartData/{insCode}/D",
+                "source": "TSETMC CDN ClosingPrice/" + provider,
                 "interval": "daily", "historyRange": "all-available",
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -256,8 +337,10 @@ def main():
             )
             temp.replace(target)
             time.sleep(PAUSE_SECONDS)
-            return {"ok": True, "bars": len(candles),
-                    "medianGap": cadence.get("medianCalendarGapDays")}
+            return {"ok": True, "isin": isin, "symbol": symbol,
+                    "bars": len(candles), "insCode": ins_code,
+                    "medianGap": cadence.get("medianCalendarGapDays"),
+                    "provider": provider}
         except Exception as exc:
             time.sleep(PAUSE_SECONDS)
             return {"ok": False, "isin": isin, "symbol": symbol,
@@ -265,7 +348,7 @@ def main():
 
     # Bounded parallelism reduces the full-market refresh wall time while
     # retaining per-symbol validation, retries, and atomic cache replacement.
-    max_workers = 6
+    max_workers = max(4, min(12, int(os.environ.get('DAILY_CANDLE_WORKERS', '10'))))
     completed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(fetch_and_store, item) for item in pending]
@@ -275,6 +358,10 @@ def main():
             if result["ok"]:
                 success += 1
                 daily_bars_total += result["bars"]
+                instrument_map[result["isin"]] = {
+                    "symbol": result["symbol"], "insCode": result["insCode"],
+                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                }
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
             else:
@@ -283,12 +370,33 @@ def main():
                     "error": result["error"],
                 })
             if completed % 25 == 0 or completed == len(pending):
+                INSTRUMENT_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+                temp_map = INSTRUMENT_MAP_FILE.with_suffix(".json.tmp")
+                temp_map.write_text(json.dumps({
+                    "dataVersion": 1,
+                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                    "instruments": instrument_map,
+                }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                temp_map.replace(INSTRUMENT_MAP_FILE)
+                elapsed = time.monotonic() - started_at
                 print(json.dumps({
                     "progress": completed, "pendingSymbols": len(pending),
                     "marketSymbols": len(market), "success": success,
                     "failed": len(failed), "dailyBars": daily_bars_total,
-                    "workers": max_workers,
+                    "workers": max_workers, "elapsedSeconds": round(elapsed, 1),
+                    "cachedInsCodes": sum(1 for value in instrument_map.values() if value.get("insCode")),
+                    "estimatedRemainingSeconds": round((elapsed / completed) * (len(pending) - completed), 1) if completed else None,
                 }, ensure_ascii=False))
+
+    if instrument_map:
+        INSTRUMENT_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temp_map = INSTRUMENT_MAP_FILE.with_suffix(".json.tmp")
+        temp_map.write_text(json.dumps({
+            "dataVersion": 1,
+            "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+            "instruments": instrument_map,
+        }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        temp_map.replace(INSTRUMENT_MAP_FILE)
 
     # Index history remains sequential and uses a dedicated session.
     session = create_session()
@@ -321,14 +429,15 @@ def main():
         "frequencyValidation": "median gap <= 3.5 calendar days and >= 12 bars in latest 60 days",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC CDN GetChartData daily OHLCV",
+        "source": "TSETMC CDN ChartData with ClosingPriceDailyList fallback",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith50PlusCandles": sum(
             1 for row in market
-            if (CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).exists()
-            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("dataVersion") == DATA_VERSION
-            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("candleCount", 0) >= 50
+            if _valid_daily_file(
+                CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
+                str(row.get("instrumentIsin") or ""), market_date,
+            )
         ),
         "failedCount": len(failed), "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
@@ -336,6 +445,9 @@ def main():
         "skippedCount": skipped, "failed": failed[:100],
         "averageMedianCalendarGapDays": round(statistics.mean(median_gaps), 2) if median_gaps else None,
         "totalDailyBars": daily_bars_total,
+        "instrumentMapCount": len(instrument_map),
+        "workers": max_workers,
+        "elapsedSeconds": round(time.monotonic() - started_at, 1),
     }
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
