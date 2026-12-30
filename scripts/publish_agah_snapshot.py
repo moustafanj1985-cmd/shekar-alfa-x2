@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+import statistics
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -156,7 +157,7 @@ def fetch_tsetmc_sector_names(session, screener_rows):
     return known
 
 
-def get_tsetmc_candles(session, symbol, isin, limit=120):
+def get_tsetmc_candles(session, symbol, isin, limit=260, market_date=None):
     """Fetch daily OHLCV from TSETMC CDN, matching the search result to the Agah ISIN."""
     from urllib.parse import quote
 
@@ -224,61 +225,31 @@ def get_tsetmc_candles(session, symbol, isin, limit=120):
         })
 
     candles.sort(key=lambda x: x["time"])
+    candles = list({item["time"]: item for item in candles}.values())
+    if not candles:
+        raise RuntimeError("TSETMC هیچ کندل روزانه معتبری نداد")
+    parsed_dates = [datetime.strptime(item["time"], "%Y-%m-%d").date() for item in candles]
+    gaps = [(b-a).days for a,b in zip(parsed_dates[-41:-1], parsed_dates[-40:]) if b > a]
+    median_gap = statistics.median(gaps) if gaps else None
+    recent_cutoff = parsed_dates[-1] - timedelta(days=60)
+    recent_count = sum(1 for day in parsed_dates if day >= recent_cutoff)
+    if median_gap is None or median_gap > 3.5 or recent_count < 12:
+        raise RuntimeError(
+            "تناوب ChartData روزانه تأیید نشد؛ "
+            f"median_gap={median_gap}, bars_last_60d={recent_count}"
+        )
+    if market_date:
+        target_date = datetime.strptime(market_date, "%Y-%m-%d").date()
+        age = (target_date - parsed_dates[-1]).days
+        if age < 0 or age > 14:
+            raise RuntimeError(f"تاریخ آخرین کندل با بازار سازگار نیست: {candles[-1]['time']} / {market_date}")
+    try:
+        now = datetime.now(ZoneInfo("Asia/Tehran"))
+        if market_date and candles[-1]["time"] == market_date and now.hour * 60 + now.minute < 12 * 60 + 30:
+            candles[-1]["partial"] = True
+    except Exception:
+        pass
     return candles[-limit:]
-
-
-
-TINDEX_SLUG_OVERRIDES = {"فنقره": "نقره", "ونگین": "گنگین", "فساپ": "فپوشش"}
-
-
-def get_tindex_candles(session, symbol, market_date, limit=260):
-    """Fetch complete daily OHLC bars from Tindex's public TSETMC chart proxy."""
-    from urllib.parse import quote
-
-    slug = TINDEX_SLUG_OVERRIDES.get(str(symbol), str(symbol).replace(" ", "-"))
-    encoded = quote(slug, safe="")
-    url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1y&interval=daily"
-    headers = {
-        "Accept": "application/json",
-        "Origin": "https://tindex.app",
-        "Referer": f"https://tindex.app/en/stocks/{encoded}/chart/",
-    }
-    response = session.get(url, headers=headers, timeout=12)
-    response.raise_for_status()
-    payload = response.json()
-    if not payload.get("success"):
-        raise RuntimeError(payload.get("message") or "Tindex candles unavailable")
-    data = payload.get("data") or {}
-    ts = data.get("t") or []
-    arrays = [data.get(k) or [] for k in ("o", "h", "l", "c")]
-    n = min([len(ts)] + [len(a) for a in arrays]) if ts else 0
-    if n < 50:
-        raise RuntimeError(f"Only {n} raw daily bars")
-    days = [int(ts[0])]
-    for delta in ts[1:n]:
-        days.append(days[-1] + int(delta))
-    partial = data.get("partial") or []
-    if len(partial) == n and all(isinstance(x, bool) for x in partial):
-        partial_indices = {i for i, flag in enumerate(partial) if flag}
-    else:
-        partial_indices = {int(x) for x in partial if isinstance(x, (int, float))}
-    epoch = datetime(1970, 1, 1).date()
-    candles = []
-    for i in range(n):
-        op, hi, lo, close = (float(a[i]) for a in arrays)
-        if min(op, hi, lo, close) <= 0 or lo > min(op, close) or hi < max(op, close) or lo > hi:
-            continue
-        day = (epoch + timedelta(days=days[i])).isoformat()
-        candles.append({
-            "time": day, "open": op, "high": hi, "low": lo, "close": close,
-            "volume": None, "value": None, "partial": i in partial_indices,
-        })
-    if len(candles) < 50:
-        raise RuntimeError(f"Only {len(candles)} complete OHLC bars")
-    if candles[-1]["time"] != market_date:
-        raise RuntimeError(f"Latest candle date {candles[-1]['time']} does not match market date {market_date}")
-    return candles[-limit:]
-
 
 
 def ema(values, period):
@@ -293,7 +264,7 @@ def ema(values, period):
 
 def support_resistance(candles, max_levels=3):
     """Find clustered pivot zones from complete daily OHLC candles only."""
-    bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
+    bars = [c for c in candles if not c.get("partial") and all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
                                       for k in ("open", "high", "low", "close"))
             and c["low"] <= min(c["open"], c["close"]) <= max(c["open"], c["close"]) <= c["high"]]
     if len(bars) < 20:
@@ -357,7 +328,7 @@ def numeric_field(row, *keys):
 
 def technical_analysis(candles, relative_volume=None):
     # Score-based daily setup: trend, structure, momentum, volume and candle quality.
-    bars = [c for c in candles if all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
+    bars = [c for c in candles if not c.get("partial") and all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
                                      for k in ("open", "high", "low", "close"))
             and c["low"] <= min(c["open"], c["close"]) <= max(c["open"], c["close"]) <= c["high"]]
     if len(bars) < 50:
@@ -884,7 +855,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     return {
         "dailyConfirmed": True, "insCode": ins_code, "tickCount": total_ticks,
         "daysRequested": len(dates), "daysWithTrades": days_with_trades,
-        "historySessions": days_with_trades, "source": "TSETMC Trade API — معاملات واقعی",
+        "historySessions": len(dates), "source": "TSETMC Trade API — معاملات واقعی",
         "sessionDate": dates[-1], "sessionStatus": "تجمیع ریزمعاملات؛ کندل‌های ناتمام از تأیید حذف می‌شوند",
         "timeframes": {key: analyze_intraday_bars(all_bars[key], key) for key in all_bars},
     }
@@ -1079,7 +1050,7 @@ def main():
         if not isin or not symbol:
             continue
         try:
-            live_candles_by_isin[isin] = get_tindex_candles(session, symbol, market_date)
+            live_candles_by_isin[isin] = get_tsetmc_candles(session, symbol, isin, limit=260, market_date=market_date)
             time.sleep(0.2)
         except Exception as exc:
             print("LIVE_CANDLE_ERROR", symbol, str(exc)[:180])
@@ -1137,6 +1108,13 @@ def main():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
                 cached_candles = payload.get("candles") or []
+                cache_is_valid_daily = (
+                    payload.get("dataVersion") == 2
+                    and payload.get("interval") == "daily"
+                    and payload.get("frequencyValidated") is True
+                )
+                if not cache_is_valid_daily:
+                    cached_candles = []
                 latest_cached_date = str(cached_candles[-1].get("time") or "") if cached_candles else ""
                 try:
                     cached_age_days = (
@@ -1166,7 +1144,8 @@ def main():
         tech["marketPass"] = bool(market_context.get("pass"))
         tech["industryContext"] = industry_context
         tech["industryPass"] = bool(industry_context.get("pass"))
-        latest_candle_date = str(candles[-1].get("time") or "") if candles else ""
+        completed_daily_candles = [c for c in candles if not c.get("partial")]
+        latest_candle_date = str(completed_daily_candles[-1].get("time") or "") if completed_daily_candles else ""
         try:
             candle_age_days = (
                 datetime.strptime(market_date, "%Y-%m-%d").date()
@@ -1312,17 +1291,24 @@ def main():
     if intraday_enabled:
         screen_by_isin = {str(r.get("InstrumentIsin")): r for r in screener if r.get("InstrumentIsin")}
         watchlist_isins_for_intraday = {str(r.get("InstrumentIsin")) for r in watchlist_rows}
-        pullback_targets = [
-            (isin, tech) for isin, tech in technical_stats.items()
-            if tech.get("pullbackSetupPass") and candles_by_isin.get(isin)
+        prelim_isins = {str(r.get("InstrumentIsin")) for r in prelim if r.get("InstrumentIsin")}
+        candidate_isins = set(watchlist_isins_for_intraday) | prelim_isins | {
+            isin for isin, tech in technical_stats.items() if tech.get("pullbackSetupPass")
+        }
+        intraday_targets = [
+            (isin, technical_stats.get(isin) or {})
+            for isin in candidate_isins
+            if candles_by_isin.get(isin) and screen_by_isin.get(str(isin))
         ]
-        pullback_targets.sort(
+        intraday_targets.sort(
             key=lambda item: (
-                0 if item[0] in watchlist_isins_for_intraday else 1,
+                0 if item[0] in watchlist_isins_for_intraday else
+                1 if item[1].get("pullbackSetupPass") else
+                2 if item[0] in prelim_isins else 3,
                 -(float(item[1].get("score") or 0)),
             )
         )
-        for isin, tech in pullback_targets[:intraday_max_symbols]:
+        for isin, tech in intraday_targets[:intraday_max_symbols]:
             screen_row = screen_by_isin.get(str(isin)) or {}
             symbol = screen_row.get("Symbol")
             if not symbol:
@@ -1345,7 +1331,7 @@ def main():
                 print("INTRADAY_CANDLE_ERROR", symbol, message)
 
     daily_history_counts = {
-        str(isin): len([c for c in bars if isinstance(c, dict) and c.get("time")])
+        str(isin): len([c for c in bars if isinstance(c, dict) and c.get("time") and not c.get("partial")])
         for isin, bars in candles_by_isin.items()
     }
     daily_history_coverage = {
@@ -1354,7 +1340,7 @@ def main():
         "symbolsWith65Sessions": sum(1 for count in daily_history_counts.values() if count >= 65),
         "symbolsBelow65Sessions": sum(1 for count in daily_history_counts.values() if count < 65),
         "countsByIsin": daily_history_counts,
-        "source": "TSETMC daily OHLC via Tindex; counts are actual valid trading candles",
+        "source": "TSETMC CDN daily ChartData; only validated daily OHLC candles",
     }
     write_progress("calculating", 88, message="محاسبه شاخص‌ها، سطوح و تأییدهای تکنیکال")
     fetched_at = datetime.now(timezone.utc).isoformat()
@@ -1414,7 +1400,7 @@ def main():
     sector_names = fetch_tsetmc_sector_names(session, screener)
 
     output = {
-        "source": market_source + " + Tindex chart proxy (TSETMC daily OHLC)",
+        "source": market_source + " + TSETMC daily OHLCV",
         "marketSource": market_source,
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
@@ -1442,7 +1428,7 @@ def main():
             "symbolsWith50PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 50),
             "symbolsWith20PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 20),
             "snapshotDate": candle_status.get("marketDate"),
-            "source": candle_status.get("source", "Tindex/TSETMC"),
+            "source": candle_status.get("source", "TSETMC CDN daily OHLCV"),
         },
         "technicalStats": technical_stats,
         "supportResistance": support_resistance_by_isin,

@@ -1,20 +1,36 @@
 #!/usr/bin/env python3
-"""Download daily TSETMC OHLC candles through Tindex's public chart data route."""
+"""Publish real daily OHLCV history from TSETMC ChartData.
+
+The previous Tindex route returned weekly-looking bars for some symbols despite
+an interval=daily request. This collector now uses TSETMC's daily ChartData
+endpoint directly and rejects histories whose cadence is not genuinely daily.
+"""
 import json
+import statistics
 import time
-import urllib.parse
 from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 MARKET_FILE = Path("data/market.json")
 CANDLE_DIR = Path("data/candles")
 STATUS_FILE = Path("data/candles-status.json")
 INDICES_FILE = Path("data/indices.json")
-BASE = "https://tindex.app/_data/stock-market/symbol"
-PAUSE_SECONDS = 0.40
-TIMEOUT_SECONDS = 15
+BASE = "https://cdn.tsetmc.com/api"
+PAUSE_SECONDS = 0.12
+TIMEOUT = (8, 25)
+DATA_VERSION = 2
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+    "Accept": "application/json,text/plain,*/*",
+    "Referer": "https://www.tsetmc.com/",
+    "Origin": "https://www.tsetmc.com",
+}
 TINDEX_SLUG_OVERRIDES = {"فنقره": "نقره", "ونگین": "گنگین", "فساپ": "فپوشش"}
 MARKET_INDEX_SLUGS = ["TEDPIX", "TEDPIX-EQUAL-WEIGHT", "IFB-INDEX"]
 SECTOR_INDEX_SLUGS = [
@@ -25,59 +41,148 @@ SECTOR_INDEX_SLUGS = [
     "tse-sector-agriculture", "tse-sector-other-non-metallic-minerals",
     "tse-sector-metal-ore-mining", "tse-sector-computer-services", "tse-sector-sugar",
     "tse-sector-banks", "tse-sector-transport-and-logistics",
-    "tse-sector-electrical-machinery", "tse-sector-machinery-and-equipment",
-    "tse-sector-financial-auxiliary-services", "tse-sector-petroleum-products",
-    "tse-sector-other-financial-intermediation", "tse-sector-utilities",
-    "tse-sector-rubber-and-plastic", "tse-sector-industrial-conglomerates",
-    "tse-sector-fabricated-metal-products",
+    "tse-sector-electrical-machinery", "tse-sector-financial-auxiliary-services",
+    "tse-sector-petroleum-products", "tse-sector-other-financial-intermediation",
+    "tse-sector-utilities", "tse-sector-rubber-and-plastic",
+    "tse-sector-industrial-conglomerates", "tse-sector-fabricated-metal-products",
 ]
 
 
-def decode_candles(payload):
-    data = payload.get("data") or {}
-    ts = data.get("t") or []
-    opens, highs, lows, closes = (data.get(k) or [] for k in ("o", "h", "l", "c"))
-    n = min(len(ts), len(opens), len(highs), len(lows), len(closes))
-    if n == 0:
-        return []
-    epoch_days = []
-    current = int(ts[0])
-    epoch_days.append(current)
-    for delta in ts[1:n]:
-        current += int(delta)
-        epoch_days.append(current)
+def create_session():
+    retry = Retry(
+        total=3, connect=3, read=2, backoff_factor=0.7,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=("GET",), raise_on_status=False,
+    )
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    session.headers.update(HEADERS)
+    return session
 
-    partial_raw = data.get("partial") or []
-    if len(partial_raw) == n and all(isinstance(x, bool) for x in partial_raw):
-        partial_indices = {i for i, flag in enumerate(partial_raw) if flag}
-    else:
-        partial_indices = {int(x) for x in partial_raw if isinstance(x, (int, float))}
 
-    epoch = date(1970, 1, 1)
-    candles = []
-    for i in range(n):
-        op, hi, lo, close = (float(arr[i]) for arr in (opens, highs, lows, closes))
-        # TSETMC can return zero-filled bars for suspension/data gaps.
-        if min(op, hi, lo, close) <= 0 or lo > min(op, close) or hi < max(op, close) or lo > hi:
+def parse_date(value):
+    text = str(value or "").strip()
+    if len(text) == 8 and text.isdigit():
+        return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
+    if len(text) >= 10 and text[4:5] == "-":
+        return text[:10]
+    return None
+
+
+def number(record, *keys):
+    for key in keys:
+        value = record.get(key)
+        if value is None or value == "":
             continue
-        day = epoch + timedelta(days=epoch_days[i])
-        day_text = day.isoformat()
+        try:
+            result = float(value)
+        except (TypeError, ValueError):
+            continue
+        if result > 0:
+            return result
+    return None
+
+
+def validate_daily_cadence(candles):
+    """Reject weekly/monthly bars masquerading as daily history."""
+    dates = []
+    for candle in candles:
+        try:
+            dates.append(datetime.strptime(candle["time"], "%Y-%m-%d").date())
+        except (KeyError, TypeError, ValueError):
+            return False, "تاریخ کندل نامعتبر است", {}
+    dates = sorted(set(dates))
+    if len(dates) < 50:
+        return False, f"تاریخچه روزانه کافی نیست: {len(dates)} کندل", {"uniqueDates": len(dates)}
+    gaps = [(b - a).days for a, b in zip(dates[-41:-1], dates[-40:]) if b > a]
+    median_gap = statistics.median(gaps) if gaps else None
+    cutoff = dates[-1] - timedelta(days=60)
+    recent_count = sum(1 for d in dates if d >= cutoff)
+    diagnostics = {
+        "uniqueDates": len(dates),
+        "medianCalendarGapDays": median_gap,
+        "barsLast60CalendarDays": recent_count,
+        "latestDate": dates[-1].isoformat(),
+    }
+    if median_gap is None or median_gap > 3.5 or recent_count < 12:
+        return False, "تناوب کندل‌ها روزانه نیست یا داده روزانه اخیر ناکافی است", diagnostics
+    return True, "daily cadence verified", diagnostics
+
+
+def decode_tsetmc_daily(payload, market_date):
+    records = payload.get("closingPriceChartData") if isinstance(payload, dict) else None
+    if not isinstance(records, list) or not records:
+        raise RuntimeError("TSETMC ChartData پاسخ closingPriceChartData خالی داد")
+    candles = []
+    for row in records:
+        day = parse_date(row.get("dEven") or row.get("date"))
+        if not day:
+            continue
+        op = number(row, "pFirst", "priceFirst", "open")
+        hi = number(row, "pMax", "priceMax", "high")
+        lo = number(row, "pMin", "priceMin", "low")
+        close = number(row, "pClosing", "closingPrice", "close", "pDrCotVal")
+        if None in (op, hi, lo, close):
+            continue
+        if lo > min(op, close) or hi < max(op, close) or lo > hi:
+            continue
+        volume = number(row, "qTotTran5J", "tradeVolume", "volume")
+        value = number(row, "qTotCap", "tradeValue", "value")
         candles.append({
-            "time": day_text,
-            "open": op,
-            "high": hi,
-            "low": lo,
-            "close": close,
-            "volume": None,
-            "value": None,
-            "partial": i in partial_indices,
+            "time": day, "open": op, "high": hi, "low": lo, "close": close,
+            "volume": volume, "value": value, "partial": False,
         })
-    return candles
+    candles.sort(key=lambda x: x["time"])
+    deduped = {c["time"]: c for c in candles}
+    candles = list(deduped.values())
+    if not candles:
+        raise RuntimeError("TSETMC ChartData هیچ کندل OHLC معتبر نداشت")
+
+    latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
+    target = datetime.strptime(market_date, "%Y-%m-%d").date()
+    age = (target - latest).days
+    if age < 0:
+        raise RuntimeError(f"تاریخ کندل آینده است: {candles[-1]['time']} > {market_date}")
+    if age > 14:
+        raise RuntimeError(f"آخرین کندل بیش از ۱۴ روز قدیمی است: {candles[-1]['time']}")
+
+    # During the live session, the current daily bar is incomplete and must
+    # never participate in completed-daily technical confirmations.
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Asia/Tehran"))
+        if candles[-1]["time"] == market_date and (now.hour * 60 + now.minute) < 12 * 60 + 30:
+            candles[-1]["partial"] = True
+    except Exception:
+        pass
+
+    ok, reason, cadence = validate_daily_cadence(candles)
+    if not ok:
+        raise RuntimeError(reason + ": " + json.dumps(cadence, ensure_ascii=False))
+    return candles[-1300:], cadence
+
+
+def fetch_symbol_daily(session, symbol, isin, market_date):
+    search_url = BASE + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
+    search = session.get(search_url, timeout=TIMEOUT)
+    search.raise_for_status()
+    matches = (search.json() or {}).get("instrumentSearch") or []
+    exact = [x for x in matches if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()]
+    if not exact:
+        exact = [x for x in matches if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()]
+    if not exact or not exact[0].get("insCode"):
+        raise RuntimeError("تطبیق دقیق نماد/ISIN در TSETMC ناموفق بود")
+    ins_code = str(exact[0]["insCode"])
+    url = BASE + "/ClosingPrice/GetChartData/" + ins_code + "/D"
+    response = session.get(url, timeout=TIMEOUT)
+    response.raise_for_status()
+    candles, cadence = decode_tsetmc_daily(response.json(), market_date)
+    return ins_code, candles, cadence
 
 
 def main():
     if not MARKET_FILE.exists():
-        raise RuntimeError("data/market.json is missing; publish the Agah market snapshot first")
+        raise RuntimeError("data/market.json is missing; publish the market snapshot first")
     market_data = json.loads(MARKET_FILE.read_text(encoding="utf-8"))
     market = market_data.get("market") or []
     market_date = market_data.get("marketDate")
@@ -90,20 +195,11 @@ def main():
         try:
             previous_status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
         except Exception:
-            previous_status = {}
+            pass
     same_market_day = previous_status.get("marketDate") == market_date
-    session = requests.Session()
-    session.headers.update({
-        "Accept": "application/json",
-        "Origin": "https://tindex.app",
-        "User-Agent": "Mozilla/5.0 (compatible; ShekarAlfaX2/1.0; daily OHLC cache)",
-    })
-
-    success = 0
-    failed = []
-    skipped = 0
-    total = 0
-    started = time.time()
+    session = create_session()
+    success, failed, skipped, total = 0, [], 0, 0
+    daily_bars_total, median_gaps = 0, []
 
     for row in market:
         isin = str(row.get("instrumentIsin") or "").strip()
@@ -116,84 +212,50 @@ def main():
         if same_market_day and target.exists():
             try:
                 cached = json.loads(target.read_text(encoding="utf-8"))
-                if cached.get("marketDate") == market_date and cached.get("historyRange") == "5y":
+                if (cached.get("dataVersion") == DATA_VERSION
+                        and cached.get("marketDate") == market_date
+                        and cached.get("interval") == "daily"
+                        and cached.get("frequencyValidated") is True):
                     success += 1
+                    daily_bars_total += int(cached.get("candleCount") or 0)
                     continue
             except Exception:
                 pass
-        slug = TINDEX_SLUG_OVERRIDES.get(symbol, symbol.replace(" ", "-"))
-        encoded = urllib.parse.quote(slug, safe="")
-        url = f"{BASE}/{encoded}/candles?range=5y&interval=daily"
-        headers = {"Referer": f"https://tindex.app/en/stocks/{encoded}/chart/"}
-
-        candles = []
-        last_error = None
-        for attempt in range(3):
-            try:
-                response = session.get(url, headers=headers, timeout=TIMEOUT_SECONDS)
-                if response.status_code == 429:
-                    wait = int(response.headers.get("Retry-After") or (2 ** (attempt + 1)))
-                    time.sleep(min(wait, 20))
-                    continue
-                if response.status_code in (400, 404, 410):
-                    last_error = f"HTTP {response.status_code}: symbol/history not found"
-                    break
-                if response.status_code >= 500:
-                    last_error = f"HTTP {response.status_code}: upstream server error"
-                    if attempt < 2:
-                        time.sleep(1.5 * (attempt + 1))
-                    continue
-                response.raise_for_status()
-                result = response.json()
-                if not result.get("success"):
-                    last_error = str(result.get("message") or "Tindex returned success=false")[:180]
-                    break
-                candles = decode_candles(result)
-                if len(candles) < 20:
-                    last_error = f"Only {len(candles)} complete OHLC bars"
-                    break
-                last_error = None
-                break
-            except (requests.Timeout, requests.ConnectionError) as exc:
-                last_error = f"{type(exc).__name__}: {str(exc)[:180]}"
-                if attempt < 2:
-                    time.sleep(1.5 * (attempt + 1))
-            except Exception as exc:
-                last_error = f"{type(exc).__name__}: {str(exc)[:180]}"
-                break
-
-        if last_error is None:
+        try:
+            ins_code, candles, cadence = fetch_symbol_daily(session, symbol, isin, market_date)
             record = {
-                "isin": isin,
-                "symbol": symbol,
+                "dataVersion": DATA_VERSION,
+                "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
-                "source": "TSETMC via Tindex public chart route",
-                "historyRange": "5y",
+                "latestCandleDate": candles[-1]["time"],
+                "source": "TSETMC CDN ClosingPrice/GetChartData/{insCode}/D",
+                "interval": "daily", "historyRange": "all-available",
+                "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-                "candleCount": len(candles),
-                "candles": candles,
+                "candleCount": len(candles), "candles": candles,
             }
-            target.write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            temp = target.with_suffix(".json.tmp")
+            temp.write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            temp.replace(target)
             success += 1
-        else:
-            failed.append({"isin": isin, "symbol": symbol, "error": last_error})
-
+            daily_bars_total += len(candles)
+            if cadence.get("medianCalendarGapDays") is not None:
+                median_gaps.append(float(cadence["medianCalendarGapDays"]))
+        except Exception as exc:
+            failed.append({"isin": isin, "symbol": symbol, "error": str(exc)[:240]})
         if total % 25 == 0:
-            elapsed = round(time.time() - started, 1)
             print(json.dumps({
                 "progress": total, "marketSymbols": len(market), "success": success,
-                "failed": len(failed), "elapsedSeconds": elapsed,
+                "failed": len(failed), "dailyBars": daily_bars_total,
             }, ensure_ascii=False))
         time.sleep(PAUSE_SECONDS)
 
-    # Store daily market-wide and industry index history for regime confirmation.
-    market_indices = {}
-    sector_indices = {}
+    market_indices, sector_indices = {}, {}
     for slug in MARKET_INDEX_SLUGS + SECTOR_INDEX_SLUGS:
-        encoded_slug = urllib.parse.quote(slug, safe="")
-        index_url = f"https://tindex.app/_data/indicators/{encoded_slug}/history/?range=6m&lang=en"
+        encoded = quote(slug, safe="")
+        url = f"https://tindex.app/_data/indicators/{encoded}/history/?range=6m&lang=en"
         try:
-            response = session.get(index_url, headers={"Referer": "https://tindex.app/en/indicators/tse-sectors/"}, timeout=TIMEOUT_SECONDS)
+            response = session.get(url, headers={"Referer": "https://tindex.app/en/indicators/tse-sectors/"}, timeout=TIMEOUT)
             response.raise_for_status()
             result = response.json()
             if not result.get("success") or not (result.get("data") or {}).get("points"):
@@ -202,42 +264,41 @@ def main():
             target_map[slug] = result["data"]
         except Exception as exc:
             print("INDEX_ERROR", slug, type(exc).__name__, str(exc)[:160])
-        time.sleep(0.35)
+        time.sleep(0.25)
 
-    indices_record = {
+    INDICES_FILE.write_text(json.dumps({
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "Tindex public history route",
+        "source": "Tindex public index history route",
         "marketIndices": market_indices,
         "sectorIndices": sector_indices,
-    }
-    INDICES_FILE.write_text(json.dumps(indices_record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     status = {
+        "dataVersion": DATA_VERSION, "interval": "daily",
+        "frequencyValidation": "median gap <= 3.5 calendar days and >= 12 bars in latest 60 days",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC via Tindex public chart route",
-        "marketSymbols": len(market),
-        "attempted": total,
+        "source": "TSETMC CDN GetChartData daily OHLCV",
+        "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith50PlusCandles": sum(
             1 for row in market
             if (CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).exists()
-            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("marketDate") == market_date
+            and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("dataVersion") == DATA_VERSION
             and json.loads((CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json")).read_text(encoding="utf-8")).get("candleCount", 0) >= 50
         ),
-        "failedCount": len(failed),
-        "marketIndexCount": len(market_indices),
+        "failedCount": len(failed), "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
         "indexHistoryCount": len(market_indices) + len(sector_indices),
-        "skippedCount": skipped,
-        "failed": failed[:100],
-        "elapsedSeconds": round(time.time() - started, 1),
+        "skippedCount": skipped, "failed": failed[:100],
+        "averageMedianCalendarGapDays": round(statistics.mean(median_gaps), 2) if median_gaps else None,
+        "totalDailyBars": daily_bars_total,
     }
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
     if success < max(1, int(total * 0.70)):
-        raise RuntimeError(f"Only {success}/{total} symbols received usable OHLC history")
+        raise RuntimeError(f"Only {success}/{total} symbols received validated daily OHLC history")
 
 
 if __name__ == "__main__":
