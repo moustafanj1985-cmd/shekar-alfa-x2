@@ -105,7 +105,7 @@ button{white-space:normal}
 <section class="card" id="tradeJournalCard" data-x2-view="settings">
 <h3>📌 تاریخچه سیگنال‌ها</h3>
 <p class="muted">حریم خصوصی: ژورنال و دیده‌بان در حافظه همین مرورگر یا فایل‌های محلی رایانه ذخیره می‌شوند؛ آن‌ها را در مخزن عمومی یا دستگاه مشترک نگه ندار. فایل بازار عمومی است، اما اطلاعات شخصی ژورنال را در خروجی پشتیبان با دیگران به اشتراک نگذار.</p>
-<div class="row"><div class="stat">کل سیگنال‌های ثبت‌شده<b id="journalSignalCount">۰</b></div><div class="stat">معاملات واقعی<b id="journalTradeCount">۰</b></div><div class="stat">معاملات بسته‌شده<b id="journalClosedCount">۰</b></div><div class="stat">سود/زیان خالص واقعی<b id="journalNetPnl">—</b></div></div>
+<div class="row"><div class="stat">کل سیگنال‌های ثبت‌شده<b id="journalSignalCount">۰</b></div></div>
 <p id="journalStatus" class="muted">در حال بارگذاری ژورنال…</p>
 <div class="row"><button type="button" id="journalExportJson">خروجی پشتیبان JSON</button><label class="muted">بازیابی JSON <input type="file" id="journalImport" accept="application/json" style="max-width:190px"></label></div>
  <h4>تاریخچه سیگنال‌ها</h4><div class="scroll"><table style="min-width:900px"><thead><tr><th>تاریخ</th><th>نماد</th><th>نوع سیگنال</th><th>قیمت زمان سیگنال</th><th>ورود پیشنهادی</th><th>حد ضرر</th><th>اهداف</th></tr></thead><tbody id="journalSignals"><tr><td colspan="7">هنوز سیگنالی ثبت نشده است.</td></tr></tbody></table></div>
@@ -1021,59 +1021,24 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 (function(){
  'use strict';
  const $=id=>document.getElementById(id), KEY='shekar-alpha-x2-trade-journal-v1';
- let journal={version:1,signals:[],trades:[]},busy=false;
+ let journal={version:1,signals:[],trades:[]};
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const n=v=>{const x=Number(v);return Number.isFinite(x)?x:null};
  const fmt=v=>v==null?'—':Number(v).toLocaleString('fa-IR',{maximumFractionDigits:2});
  const id=()=>('j'+Date.now().toString(36)+Math.random().toString(36).slice(2,8));
  function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(journal));}catch(e){$('journalStatus').textContent='حافظه مرورگر پر یا در دسترس نیست؛ خروجی JSON بگیر.';}}
- async function persist(){saveLocal();try{const r=await fetch('/api/journal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(journal)});if(!r.ok)throw Error('HTTP '+r.status);$('journalStatus').textContent='ژورنال روی سرور محلی ذخیره شد؛ '+journal.signals.length+' سیگنال و '+journal.trades.length+' معامله.';}catch(e){$('journalStatus').textContent='در این آدرس API ژورنال فعال نیست؛ داده‌ها در همین مرورگر ذخیره شدند. برای ماندگاری، JSON پشتیبان بگیر.';}}
- async function load(){try{const r=await fetch('/api/journal',{cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();if(v&&Array.isArray(v.signals)&&Array.isArray(v.trades)){journal={version:1,signals:v.signals,trades:v.trades};saveLocal();$('journalStatus').textContent='ژورنال سرور بارگذاری شد.';render();return;}}catch(e){}try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&Array.isArray(v.signals)&&Array.isArray(v.trades))journal=v;}catch(e){}$('journalStatus').textContent='ژورنال محلی مرورگر بارگذاری شد.';render();}
- function pnl(t){if(t.exitPrice==null||t.entryPrice==null||t.qty==null)return null;return (t.exitPrice-t.entryPrice)*t.qty-(Number(t.fees)||0);}
- function render(){
-  $('journalSignalCount').textContent=fmt(journal.signals.length);$('journalTradeCount').textContent=fmt(journal.trades.length);
-  const closed=journal.trades.filter(t=>t.status==='closed'&&pnl(t)!==null),net=closed.reduce((s,t)=>s+pnl(t),0);
-  $('journalClosedCount').textContent=fmt(closed.length);$('journalNetPnl').textContent=closed.length?fmt(net)+' ریال':'—';
-  $('journalNetPnl').className=net>=0?'ok':'bad';
-  const openSignals=journal.signals.filter(s=>!journal.trades.some(t=>t.signalId===s.id));
-  $('journalSignalSelect').innerHTML='<option value="">انتخاب سیگنال ثبت‌شده</option>'+openSignals.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.symbol)+' · '+esc(s.kind)+' · '+esc(s.date)+'</option>').join('');
-  $('journalSignals').innerHTML=journal.signals.length?journal.signals.slice().reverse().map(s=>'<tr><td>'+esc(s.date)+'</td><td>'+esc(s.symbol)+'</td><td>'+esc(s.kind)+'</td><td>'+fmt(s.price)+'</td><td>'+fmt(s.plan?.entryLow)+' تا '+fmt(s.plan?.entryHigh)+'</td><td>'+fmt(s.plan?.stop)+'</td><td>'+fmt(s.plan?.target1)+' / '+fmt(s.plan?.target2)+'</td><td>'+(journal.trades.some(t=>t.signalId===s.id)?'ثبت شده':'ثبت نشده')+'</td></tr>').join(''):'<tr><td colspan="8">هنوز سیگنالی ثبت نشده است.</td></tr>';
-  function aggregate(key){const groups={};journal.trades.filter(t=>t.status==='closed'&&pnl(t)!==null).forEach(t=>{const sig=journal.signals.find(s=>s.id===t.signalId)||{},name=sig[key]||'نامشخص';(groups[name]||(groups[name]=[])).push(pnl(t));});return Object.entries(groups).map(([name,values])=>{const wins=values.filter(v=>v>0).length;return '<tr><td>'+esc(name)+'</td><td>'+fmt(values.length)+'</td><td>'+fmt(wins/values.length*100)+'٪</td><td class="'+(values.reduce((a,b)=>a+b,0)>=0?'ok':'bad')+'">'+fmt(values.reduce((a,b)=>a+b,0))+' ریال</td></tr>';}).join('')||'<tr><td colspan="4">پس از بسته‌شدن معاملات نمایش داده می‌شود.</td></tr>';}
-  $('journalBySignalKind').innerHTML=aggregate('kind');$('journalByIndustry').innerHTML=aggregate('industry');
-  $('journalTrades').innerHTML=journal.trades.length?journal.trades.slice().reverse().map(t=>{const p=pnl(t);return '<tr><td>'+esc(t.symbol)+'</td><td>'+fmt(t.entryPrice)+'</td><td>'+fmt(t.qty)+'</td><td>'+fmt(t.exitPrice)+'</td><td>'+fmt(t.fees)+'</td><td class="'+(p==null?'':p>=0?'ok':'bad')+'">'+(p==null?'باز':fmt(p)+' ریال')+'</td><td>'+(t.status==='closed'?'بسته':'باز')+'</td><td>'+(t.status==='closed'?'—':'<button type="button" data-close="'+esc(t.id)+'">ثبت خروج</button>')+'</td></tr>'}).join(''):'<tr><td colspan="8">هنوز معامله‌ای ثبت نشده است.</td></tr>';
- }
- function capture(x){
-  const t=x.technical||{},plan=typeof entryPlan==='function'?entryPlan(x):{};
-  const kind=t.finalPass?'تأیید نهایی X2':t.pullbackReadyPass?'پولبک آماده بررسی':(typeof isX2Candidate==='function'&&isX2Candidate(x))?'تأیید بنیادی X2':(typeof isTechnicalDiscovery==='function'&&isTechnicalDiscovery(x))?'کشف تکنیکال':'سیگنال';
-  const now=new Date(),date=now.toISOString();
-  const snap={id:id(),date,symbol:String(x.name||''),instrumentId:String(x.id||''),kind,price:n(x.price)||n(x.close),company:String(x.company||''),industry:String(x.industry||''),pe:n(x.pe),sectorAveragePe:n(x.industryAveragePe),netFlow:n(x.netFlow),buyerPower:n(x.buyerPower),volume:n(x.volume),value:n(x.value),confirmationDays:n(x.confirmDays),score:n(t.score),rsi:n(t.rsi14),macd:String(t.macdState||''),trend:String(t.trend||t.pullbackStatus||''),marketPass:t.marketPass,industryPass:t.industryPass,technicalFinalPass:t.finalPass===true,plan:{entryLow:n(plan.low),entryHigh:n(plan.high),stop:n(plan.stop),target1:null,target2:null,reason:String(plan.reason||plan.status||'')},snapshotVersion:1};
-  journal.signals.push(snap);persist().then(render);render();$('tradeJournalCard').scrollIntoView({behavior:'smooth',block:'start'});
- }
- function addButtons(){
-  if(typeof instruments==='undefined'||!Array.isArray(instruments))return;
-  document.querySelectorAll('#rows tr[data-symbol]').forEach(tr=>{
-   if(tr.querySelector('[data-journal-add]'))return;
-   const symbol=tr.getAttribute('data-symbol'),x=instruments.find(v=>String(v.id)===symbol);if(!x)return;
-   const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='ثبت سیگنال';b.dataset.journalAdd=symbol;b.style.minHeight='32px';b.style.padding='5px 9px';td.appendChild(b);tr.appendChild(td);
-  });
- }
+ async function persist(){saveLocal();try{const r=await fetch('/api/journal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(journal)});if(!r.ok)throw Error('HTTP '+r.status);$('journalStatus').textContent='تاریخچه سیگنال‌ها روی سرور محلی ذخیره شد؛ '+journal.signals.length+' سیگنال.';}catch(e){$('journalStatus').textContent='API ژورنال در این آدرس فعال نیست؛ سیگنال‌ها در همین مرورگر ذخیره شدند. برای ماندگاری، JSON پشتیبان بگیر.';}}
+ async function load(){try{const r=await fetch('/api/journal',{cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();if(v&&Array.isArray(v.signals)){journal={version:1,signals:v.signals,trades:Array.isArray(v.trades)?v.trades:[]};saveLocal();$('journalStatus').textContent='تاریخچه سیگنال‌ها از سرور بارگذاری شد.';render();return;}}catch(e){}try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&Array.isArray(v.signals))journal={version:1,signals:v.signals,trades:Array.isArray(v.trades)?v.trades:[]};}catch(e){}$('journalStatus').textContent='تاریخچه سیگنال‌ها از حافظه مرورگر بارگذاری شد.';render();}
+ function render(){$('journalSignalCount').textContent=fmt(journal.signals.length);$('journalSignals').innerHTML=journal.signals.length?journal.signals.slice().reverse().map(s=>'<tr><td>'+esc(s.date)+'</td><td>'+esc(s.symbol)+'</td><td>'+esc(s.kind)+'</td><td>'+fmt(s.price)+'</td><td>'+fmt(s.plan?.entryLow)+' تا '+fmt(s.plan?.entryHigh)+'</td><td>'+fmt(s.plan?.stop)+'</td><td>'+fmt(s.plan?.target1)+' / '+fmt(s.plan?.target2)+'</td></tr>').join(''):'<tr><td colspan="7">هنوز سیگنالی ثبت نشده است.</td></tr>';}
+ function capture(x){const t=x.technical||{},plan=typeof entryPlan==='function'?entryPlan(x):{},kind=t.finalPass?'تأیید نهایی X2':t.pullbackReadyPass?'پولبک آماده بررسی':(typeof isX2Candidate==='function'&&isX2Candidate(x))?'تأیید بنیادی X2':(typeof isTechnicalDiscovery==='function'&&isTechnicalDiscovery(x))?'کشف تکنیکال':'سیگنال';const snap={id:id(),date:new Date().toISOString(),symbol:String(x.name||''),instrumentId:String(x.id||''),kind,price:n(x.price)||n(x.close),company:String(x.company||''),industry:String(x.industry||''),pe:n(x.pe),sectorAveragePe:n(x.industryAveragePe),netFlow:n(x.netFlow),buyerPower:n(x.buyerPower),volume:n(x.volume),value:n(x.value),confirmationDays:n(x.confirmDays),score:n(t.score),rsi:n(t.rsi14),macd:String(t.macdState||''),trend:String(t.trend||t.pullbackStatus||''),marketPass:t.marketPass,industryPass:t.industryPass,technicalFinalPass:t.finalPass===true,plan:{entryLow:n(plan.low),entryHigh:n(plan.high),stop:n(plan.stop),target1:null,target2:null,reason:String(plan.reason||plan.status||'')},snapshotVersion:1};journal.signals.push(snap);persist().then(render);render();$('tradeJournalCard').scrollIntoView({behavior:'smooth',block:'start'});}
+ function addButtons(){if(typeof instruments==='undefined'||!Array.isArray(instruments))return;document.querySelectorAll('#rows tr[data-symbol]').forEach(tr=>{if(tr.querySelector('[data-journal-add]'))return;const symbol=tr.getAttribute('data-symbol'),x=instruments.find(v=>String(v.id)===symbol);if(!x)return;const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='ثبت سیگنال';b.dataset.journalAdd=symbol;b.style.minHeight='32px';b.style.padding='5px 9px';td.appendChild(b);tr.appendChild(td);});}
  if(typeof window.render==='function'){const original=window.render;window.render=function(){const result=original.apply(this,arguments);addButtons();return result;};}
- document.addEventListener('click',e=>{
-  const add=e.target.closest('[data-journal-add]');if(add){e.preventDefault();e.stopPropagation();const x=instruments.find(v=>String(v.id)===add.dataset.journalAdd);if(!x)return;if(journal.signals.some(s=>s.instrumentId===String(x.id)&&new Date(s.date).toDateString()===new Date().toDateString())){ $('journalStatus').textContent='برای این نماد امروز قبلاً سیگنال ثبت شده است.';return;}capture(x);return;}
-  const close=e.target.closest('[data-close]');if(close){const t=journal.trades.find(v=>v.id===close.dataset.close);if(!t)return;const value=prompt('قیمت خروج واقعی به ریال را وارد کن:');if(value===null)return;const exit=n(value);if(!(exit>0)){alert('قیمت خروج معتبر نیست.');return;}t.exitPrice=exit;t.status='closed';t.closedAt=new Date().toISOString();persist().then(render);return;}
- },true);
- $('journalCreateTrade').addEventListener('click',()=>{
-  const signal=journal.signals.find(s=>s.id===$('journalSignalSelect').value),entry=n($('journalEntry').value),qty=n($('journalQty').value),fees=n($('journalFees').value)||0;
-  if(!signal||!(entry>0)||!(qty>0)){ $('journalStatus').textContent='سیگنال، قیمت ورود واقعی و تعداد معتبر را وارد کن.';return;}
-  journal.trades.push({id:id(),signalId:signal.id,symbol:signal.symbol,entryPrice:entry,qty,fees,exitPrice:null,status:'open',openedAt:new Date().toISOString(),planSnapshot:JSON.parse(JSON.stringify(signal.plan))});
-  $('journalEntry').value='';$('journalQty').value='';$('journalFees').value='';persist().then(render);
- });
- $('journalExportJson').addEventListener('click',()=>download('shekar-alpha-journal-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(journal,null,2),'application/json'));
- $('journalExportCsv').addEventListener('click',()=>{const rows=[['نماد','قیمت ورود','تعداد','قیمت خروج','کارمزد','سود زیان خالص','وضعیت'],...journal.trades.map(t=>[t.symbol,t.entryPrice,t.qty,t.exitPrice??'',t.fees,pnl(t)??'',t.status])];const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');download('shekar-alpha-trades.csv',csv,'text/csv;charset=utf-8');});
+ document.addEventListener('click',e=>{const add=e.target.closest('[data-journal-add]');if(!add)return;e.preventDefault();e.stopPropagation();const x=instruments.find(v=>String(v.id)===add.dataset.journalAdd);if(!x)return;if(journal.signals.some(s=>s.instrumentId===String(x.id)&&new Date(s.date).toDateString()===new Date().toDateString())){$('journalStatus').textContent='برای این نماد امروز قبلاً سیگنال ثبت شده است.';return;}capture(x);},true);
+ $('journalExportJson').addEventListener('click',()=>download('shekar-alpha-signals-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({version:1,signals:journal.signals},null,2),'application/json'));
  function download(name,content,type){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
- $('journalImport').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const v=JSON.parse(await file.text());if(!Array.isArray(v.signals))throw Error('ساختار فایل معتبر نیست');if(!confirm('تاریخچه فعلی سیگنال‌ها با فایل پشتیبان جایگزین شود؟'))return;journal={version:1,signals:v.signals,trades:Array.isArray(v.trades)?v.trades:[]};await persist();render();}catch(err){$('journalStatus').textContent='بازیابی انجام نشد: '+err.message;}e.target.value='';});
+ $('journalImport').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const v=JSON.parse(await file.text());if(!Array.isArray(v.signals))throw Error('ساختار فایل معتبر نیست');if(!confirm('تاریخچه فعلی سیگنال‌ها با فایل پشتیبان جایگزین شود؟'))return;journal.signals=v.signals;await persist();render();}catch(err){$('journalStatus').textContent='بازیابی انجام نشد: '+err.message;}e.target.value='';});
  load();
-})();
+})();;
 </script><script>
 (function(){
  'use strict';
