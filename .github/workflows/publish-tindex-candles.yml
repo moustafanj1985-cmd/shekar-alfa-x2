@@ -52,3 +52,5 @@ jobs:
             echo "Could not publish candle cache after 3 attempts."
             exit 1
           fi
+
+# Trigger a fresh post-fix validation and candle-cache publication.
