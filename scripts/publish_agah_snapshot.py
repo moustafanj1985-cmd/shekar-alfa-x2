@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from curl_cffi import requests
+from candle_validation import validate_daily_cache_payload
 
 BASE = "https://research.agah.com/backend"
 URLS = {
@@ -1381,26 +1382,17 @@ def main():
         if not candles and candle_path.exists():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
-                cached_candles = payload.get("candles") or []
-                cache_is_valid_daily = (
-                    payload.get("dataVersion") == 2
-                    and payload.get("interval") == "daily"
-                    and payload.get("frequencyValidated") is True
+                cache_is_valid_daily, cache_reason = validate_daily_cache_payload(
+                    payload, expected_isin=isin, market_date=market_date,
+                    max_age_days=4, min_count=50,
                 )
-                if not cache_is_valid_daily:
-                    cached_candles = []
-                latest_cached_date = str(cached_candles[-1].get("time") or "") if cached_candles else ""
-                try:
-                    cached_age_days = (
-                        datetime.strptime(market_date, "%Y-%m-%d").date()
-                        - datetime.strptime(latest_cached_date, "%Y-%m-%d").date()
-                    ).days
-                except (TypeError, ValueError):
-                    cached_age_days = None
-                # During an open session the latest completed daily candle is normally
-                # the previous session. Reuse it for discovery, never for same-day final confirmation.
-                if cached_age_days is not None and 0 <= cached_age_days <= 4:
-                    candles = cached_candles
+                if cache_is_valid_daily:
+                    candles = payload["candles"]
+                else:
+                    print(
+                        "DAILY_CACHE_REJECTED", str(isin),
+                        str(cache_reason)[:160], flush=True,
+                    )
             except Exception:
                 candles = []
         candles_by_isin[isin] = candles
