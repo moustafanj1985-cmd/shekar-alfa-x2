@@ -8,6 +8,8 @@ endpoint directly and rejects histories whose cadence is not genuinely daily.
 import json
 import statistics
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -198,9 +200,10 @@ def main():
         except Exception:
             pass
     same_market_day = previous_status.get("marketDate") == market_date
-    session = create_session()
     success, failed, skipped, total = 0, [], 0, 0
     daily_bars_total, median_gaps = 0, []
+    pending = []
+    worker_local = threading.local()
 
     for row in market:
         isin = str(row.get("instrumentIsin") or "").strip()
@@ -213,7 +216,7 @@ def main():
         if same_market_day and target.exists():
             try:
                 cached = json.loads(target.read_text(encoding="utf-8"))
-                cache_valid, cache_reason = validate_daily_cache_payload(
+                cache_valid, _ = validate_daily_cache_payload(
                     cached, expected_isin=isin, market_date=market_date,
                     max_age_days=0, min_count=50,
                 )
@@ -223,8 +226,18 @@ def main():
                     continue
             except Exception:
                 pass
+        pending.append((row, symbol, isin, target))
+
+    def fetch_and_store(item):
+        row, symbol, isin, target = item
+        # Each worker owns its own requests.Session; sharing a Session across
+        # threads can corrupt connection state and is not thread-safe.
+        if not hasattr(worker_local, "session"):
+            worker_local.session = create_session()
         try:
-            ins_code, candles, cadence = fetch_symbol_daily(session, symbol, isin, market_date)
+            ins_code, candles, cadence = fetch_symbol_daily(
+                worker_local.session, symbol, isin, market_date
+            )
             record = {
                 "dataVersion": DATA_VERSION,
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
@@ -237,21 +250,48 @@ def main():
                 "candleCount": len(candles), "candles": candles,
             }
             temp = target.with_suffix(".json.tmp")
-            temp.write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            temp.write_text(
+                json.dumps(record, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
             temp.replace(target)
-            success += 1
-            daily_bars_total += len(candles)
-            if cadence.get("medianCalendarGapDays") is not None:
-                median_gaps.append(float(cadence["medianCalendarGapDays"]))
+            time.sleep(PAUSE_SECONDS)
+            return {"ok": True, "bars": len(candles),
+                    "medianGap": cadence.get("medianCalendarGapDays")}
         except Exception as exc:
-            failed.append({"isin": isin, "symbol": symbol, "error": str(exc)[:240]})
-        if total % 25 == 0:
-            print(json.dumps({
-                "progress": total, "marketSymbols": len(market), "success": success,
-                "failed": len(failed), "dailyBars": daily_bars_total,
-            }, ensure_ascii=False))
-        time.sleep(PAUSE_SECONDS)
+            time.sleep(PAUSE_SECONDS)
+            return {"ok": False, "isin": isin, "symbol": symbol,
+                    "error": str(exc)[:240]}
 
+    # Bounded parallelism reduces the full-market refresh wall time while
+    # retaining per-symbol validation, retries, and atomic cache replacement.
+    max_workers = 6
+    completed = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = [executor.submit(fetch_and_store, item) for item in pending]
+        for future in as_completed(futures):
+            result = future.result()
+            completed += 1
+            if result["ok"]:
+                success += 1
+                daily_bars_total += result["bars"]
+                if result["medianGap"] is not None:
+                    median_gaps.append(float(result["medianGap"]))
+            else:
+                failed.append({
+                    "isin": result["isin"], "symbol": result["symbol"],
+                    "error": result["error"],
+                })
+            if completed % 25 == 0 or completed == len(pending):
+                print(json.dumps({
+                    "progress": completed, "pendingSymbols": len(pending),
+                    "marketSymbols": len(market), "success": success,
+                    "failed": len(failed), "dailyBars": daily_bars_total,
+                    "workers": max_workers,
+                }, ensure_ascii=False))
+
+    # Index history remains sequential and uses a dedicated session.
+    session = create_session()
     market_indices, sector_indices = {}, {}
     for slug in MARKET_INDEX_SLUGS + SECTOR_INDEX_SLUGS:
         encoded = quote(slug, safe="")
