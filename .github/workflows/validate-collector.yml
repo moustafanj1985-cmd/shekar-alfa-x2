@@ -16,9 +16,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile Python files
-        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py
+        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_candle_integrity.py
       - name: Test local privacy and request protections
         run: python scripts/test_security.py
+      - name: Test daily and intraday candle integrity
+        run: python scripts/test_candle_integrity.py
       - name: Validate optional local watchlist if present
         run: python -c "import json,pathlib; p=pathlib.Path('watchlist.json'); json.load(p.open(encoding='utf-8')) if p.exists() else {'symbols': []}"
       - name: Install Node
