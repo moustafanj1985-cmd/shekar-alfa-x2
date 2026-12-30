@@ -59,7 +59,8 @@ def validate_daily_cache_payload(
 
     if len(dates) < 3:
         return False, "insufficient daily history (fewer than 3 distinct bars)"
-    gaps = [(b - a).days for a, b in zip(dates[-41:-1], dates[-40:]) if b > a]
+    recent_dates = dates[-41:]
+    gaps = [(b - a).days for a, b in zip(recent_dates, recent_dates[1:]) if b > a]
     if not gaps:
         return False, "insufficient dates for cadence validation"
     import statistics
