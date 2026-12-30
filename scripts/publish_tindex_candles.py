@@ -289,7 +289,7 @@ def main():
                 cached = json.loads(target.read_text(encoding="utf-8"))
                 cache_valid, _ = validate_daily_cache_payload(
                     cached, expected_isin=isin, market_date=market_date,
-                    max_age_days=0, min_count=50,
+                    max_age_days=4, min_count=50,
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
@@ -413,7 +413,7 @@ def main():
         "frequencyValidation": "median gap <= 3.5 calendar days and >= 12 bars in latest 60 days",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC CDN GetChartData daily OHLCV",
+        "source": "TSETMC CDN ChartData with ClosingPriceDailyList fallback",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith50PlusCandles": sum(
