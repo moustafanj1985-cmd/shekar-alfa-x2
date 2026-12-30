@@ -1324,7 +1324,7 @@ def main():
                 print("INTRADAY_CANDLE_ERROR", symbol, message)
 
     daily_history_counts = {
-        str(isin): len([c for c in bars if isinstance(c, dict) and c.get("time")])
+        str(isin): len([c for c in bars if isinstance(c, dict) and c.get("time") and not c.get("partial")])
         for isin, bars in candles_by_isin.items()
     }
     daily_history_coverage = {
@@ -1333,7 +1333,7 @@ def main():
         "symbolsWith65Sessions": sum(1 for count in daily_history_counts.values() if count >= 65),
         "symbolsBelow65Sessions": sum(1 for count in daily_history_counts.values() if count < 65),
         "countsByIsin": daily_history_counts,
-        "source": "TSETMC daily OHLC via Tindex; counts are actual valid trading candles",
+        "source": "TSETMC CDN daily ChartData; only validated daily OHLC candles",
     }
     write_progress("calculating", 88, message="محاسبه شاخص‌ها، سطوح و تأییدهای تکنیکال")
     fetched_at = datetime.now(timezone.utc).isoformat()
