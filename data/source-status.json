@@ -1,1 +1,1 @@
-{"status":"success","lastAttemptAtUtc":"2026-12-30T09:49:01.679362+00:00","lastSuccessAtUtc":"2026-12-30T09:49:01.679362+00:00","lastSuccessMarketDate":"2026-12-30","marketSource":"Agah market/instrumentInfo","marketCount":745,"error":null}
+{"status":"failed","lastAttemptAtUtc":"2026-12-30T13:41:47.276301+00:00","lastSuccessAtUtc":"2026-12-30T09:49:01.679362+00:00","lastSuccessMarketDate":"2026-12-30","marketSource":"Agah market/instrumentInfo","marketCount":745,"error":"market: HTTP error 504"}
