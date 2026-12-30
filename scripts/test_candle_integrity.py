@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
-from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache
 
 
 def iran_sessions(start, count):
@@ -21,6 +21,20 @@ def iran_sessions(start, count):
             result.append(current)
         current += timedelta(days=1)
     return result
+
+
+class IntradayCacheTests(unittest.TestCase):
+    def test_empty_closed_session_is_not_cached_permanently(self):
+        cached = {"closed": True, "tickCount": 0, "bars": {"5m": [], "15m": [], "45m": []}}
+        self.assertFalse(is_reusable_intraday_cache(cached))
+
+    def test_nonempty_trade_history_can_be_reused(self):
+        cached = {"closed": True, "tickCount": 3, "bars": {"5m": [{"close": 100}], "15m": [], "45m": []}}
+        self.assertTrue(is_reusable_intraday_cache(cached))
+
+    def test_open_session_cache_is_not_reused(self):
+        cached = {"closed": False, "tickCount": 3, "bars": {"5m": [{"close": 100}]}}
+        self.assertFalse(is_reusable_intraday_cache(cached))
 
 
 class DailyCandleTests(unittest.TestCase):
