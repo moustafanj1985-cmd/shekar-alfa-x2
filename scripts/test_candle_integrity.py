@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Regression tests for real daily candles and trade-derived intraday bars."""
+import sys
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars
+
+
+def iran_sessions(start, count):
+    """Approximate Tehran exchange sessions: Saturday through Wednesday."""
+    result = []
+    current = start
+    while len(result) < count:
+        if current.weekday() in (5, 6, 0, 1, 2):
+            result.append(current)
+        current += timedelta(days=1)
+    return result
+
+
+class DailyCandleTests(unittest.TestCase):
+    def test_real_daily_cadence_is_accepted(self):
+        dates = iran_sessions(date(2026, 9, 1), 70)
+        candles = [{"time": d.isoformat()} for d in dates]
+        ok, reason, meta = validate_daily_cadence(candles)
+        self.assertTrue(ok, reason)
+        self.assertLessEqual(meta["medianCalendarGapDays"], 3.5)
+        self.assertGreaterEqual(meta["barsLast60CalendarDays"], 12)
+
+    def test_weekly_bars_are_rejected(self):
+        dates = [date(2026, 1, 3) + timedelta(days=7 * i) for i in range(60)]
+        candles = [{"time": d.isoformat()} for d in dates]
+        ok, reason, meta = validate_daily_cadence(candles)
+        self.assertFalse(ok)
+        self.assertGreater(meta["medianCalendarGapDays"], 3.5)
+
+    def test_tsetmc_chart_payload_decodes_to_daily_ohlcv(self):
+        dates = iran_sessions(date(2026, 9, 1), 70)
+        rows = []
+        for i, d in enumerate(dates):
+            base = 1000 + i
+            rows.append({
+                "dEven": int(d.strftime("%Y%m%d")),
+                "pFirst": base, "pMax": base + 10, "pMin": base - 5,
+                "pClosing": base + 5, "qTotTran5J": 10000 + i,
+                "qTotCap": 10000000 + i,
+            })
+        candles, meta = decode_tsetmc_daily(
+            {"closingPriceChartData": rows}, dates[-1].isoformat()
+        )
+        self.assertEqual(len(candles), 70)
+        self.assertEqual(candles[-1]["time"], dates[-1].isoformat())
+        self.assertEqual(candles[-1]["volume"], 10069)
+        self.assertEqual(candles[-1]["value"], 10000069)
+        self.assertTrue(meta["medianCalendarGapDays"] <= 3.5)
+
+    def test_intraday_bars_are_built_from_real_ticks(self):
+        ticks = [
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 1},
+            {"canceled": False, "hEven": 90100, "pTran": 102, "qTitTran": 20, "nTran": 2},
+            {"canceled": False, "hEven": 90300, "pTran": 99, "qTitTran": 5, "nTran": 3},
+            {"canceled": False, "hEven": 90500, "pTran": 101, "qTitTran": 15, "nTran": 4},
+        ]
+        bars = aggregate_tsetmc_ticks(
+            ticks, "2026-12-29", 5, session_closed=True, now_minute=750
+        )
+        self.assertEqual(len(bars), 2)
+        first = bars[0]
+        self.assertEqual(first["open"], 100)
+        self.assertEqual(first["high"], 102)
+        self.assertEqual(first["low"], 99)
+        self.assertEqual(first["close"], 99)
+        self.assertEqual(first["volume"], 35)
+        self.assertFalse(first["partial"])
+
+    def test_partial_intraday_bar_is_not_used_for_confirmation(self):
+        bars = []
+        for i in range(5):
+            price = 100 + i
+            bars.append({
+                "time": f"2026-12-29T09:{i*5:02d}:00+03:30",
+                "open": price, "high": price + 2, "low": price - 1,
+                "close": price + 1, "volume": 100, "partial": False,
+            })
+        bars.append({
+            "time": "2026-12-29T09:25:00+03:30",
+            "open": 105, "high": 108, "low": 104, "close": 107,
+            "volume": 100, "partial": True,
+        })
+        result = analyze_intraday_bars(bars, "5m")
+        self.assertTrue(result["available"])
+        self.assertEqual(result["candleCount"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
