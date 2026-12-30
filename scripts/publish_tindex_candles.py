@@ -294,6 +294,11 @@ def main():
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
                     daily_bars_total += int(cached.get("candleCount") or 0)
+                    if cached.get("insCode"):
+                        instrument_map[isin] = {
+                            "symbol": symbol, "insCode": str(cached["insCode"]),
+                            "updatedAtUtc": cached.get("fetchedAtUtc"),
+                        }
                     continue
             except Exception:
                 pass
@@ -382,6 +387,16 @@ def main():
                     "cachedInsCodes": sum(1 for value in instrument_map.values() if value.get("insCode")),
                     "estimatedRemainingSeconds": round((elapsed / completed) * (len(pending) - completed), 1) if completed else None,
                 }, ensure_ascii=False))
+
+    if instrument_map:
+        INSTRUMENT_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temp_map = INSTRUMENT_MAP_FILE.with_suffix(".json.tmp")
+        temp_map.write_text(json.dumps({
+            "dataVersion": 1,
+            "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+            "instruments": instrument_map,
+        }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        temp_map.replace(INSTRUMENT_MAP_FILE)
 
     # Index history remains sequential and uses a dedicated session.
     session = create_session()
