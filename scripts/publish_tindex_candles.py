@@ -89,7 +89,12 @@ def number(record, *keys):
 
 
 def validate_daily_cadence(candles):
-    """Reject weekly/monthly bars masquerading as daily history."""
+    """Validate daily spacing relative to the instrument's actual history age.
+
+    IPOs are not required to have 50 bars. A short history is valid when it has
+    at least three distinct daily observations and its cadence is consistent
+    with trading-day data. Weekly/monthly aggregates remain invalid.
+    """
     dates = []
     for candle in candles:
         try:
@@ -97,19 +102,30 @@ def validate_daily_cadence(candles):
         except (KeyError, TypeError, ValueError):
             return False, "تاریخ کندل نامعتبر است", {}
     dates = sorted(set(dates))
-    if len(dates) < 50:
-        return False, f"تاریخچه روزانه کافی نیست: {len(dates)} کندل", {"uniqueDates": len(dates)}
-    gaps = [(b - a).days for a, b in zip(dates[-41:-1], dates[-40:]) if b > a]
+    if len(dates) < 3:
+        return False, "INSUFFICIENT_HISTORY: کمتر از سه روز معاملاتی معتبر", {
+            "uniqueDates": len(dates),
+            "historyStartDate": dates[0].isoformat() if dates else None,
+        }
+    recent_dates = dates[-41:]
+    gaps = [(b - a).days for a, b in zip(recent_dates, recent_dates[1:]) if b > a]
     median_gap = statistics.median(gaps) if gaps else None
     cutoff = dates[-1] - timedelta(days=60)
     recent_count = sum(1 for d in dates if d >= cutoff)
+    history_span = (dates[-1] - dates[0]).days
+    minimum_recent = min(12, len(dates)) if history_span <= 60 else 12
     diagnostics = {
         "uniqueDates": len(dates),
         "medianCalendarGapDays": median_gap,
         "barsLast60CalendarDays": recent_count,
+        "minimumBarsLast60CalendarDays": minimum_recent,
+        "historyStartDate": dates[0].isoformat(),
+        "historyEndDate": dates[-1].isoformat(),
+        "historySpanCalendarDays": history_span,
+        "shortHistory": len(dates) < 50,
         "latestDate": dates[-1].isoformat(),
     }
-    if median_gap is None or median_gap > 3.5 or recent_count < 12:
+    if median_gap is None or median_gap > 4.5 or recent_count < minimum_recent:
         return False, "تناوب کندل‌ها روزانه نیست یا داده روزانه اخیر ناکافی است", diagnostics
     return True, "daily cadence verified", diagnostics
 
@@ -234,12 +250,12 @@ def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None)
     return ins_code, candles[-1300:], cadence, provider
 
 
-def _valid_daily_file(path, isin, market_date):
+def _valid_daily_file(path, isin, market_date, min_count=3):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         valid, _ = validate_daily_cache_payload(
             payload, expected_isin=isin, market_date=market_date,
-            max_age_days=4, min_count=50,
+            max_age_days=4, min_count=min_count,
         )
         return valid
     except Exception:
@@ -270,7 +286,7 @@ def main():
             instrument_map = saved_map.get("instruments") or {}
         except Exception:
             instrument_map = {}
-    success, failed, skipped, total = 0, [], 0, 0
+    success, failed, insufficient_history, skipped, total = 0, [], [], 0, 0
     daily_bars_total, median_gaps = 0, []
     pending = []
     worker_local = threading.local()
@@ -289,7 +305,7 @@ def main():
                 cached = json.loads(target.read_text(encoding="utf-8"))
                 cache_valid, _ = validate_daily_cache_payload(
                     cached, expected_isin=isin, market_date=market_date,
-                    max_age_days=4, min_count=50,
+                    max_age_days=4, min_count=3,
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
@@ -343,8 +359,10 @@ def main():
                     "provider": provider}
         except Exception as exc:
             time.sleep(PAUSE_SECONDS)
+            error_text = str(exc)[:240]
             return {"ok": False, "isin": isin, "symbol": symbol,
-                    "error": str(exc)[:240]}
+                    "insufficient_history": error_text.startswith("INSUFFICIENT_HISTORY:"),
+                    "error": error_text}
 
     # Bounded parallelism reduces the full-market refresh wall time while
     # retaining per-symbol validation, retries, and atomic cache replacement.
@@ -365,7 +383,8 @@ def main():
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
             else:
-                failed.append({
+                target_list = insufficient_history if result.get("insufficient_history") else failed
+                target_list.append({
                     "isin": result["isin"], "symbol": result["symbol"],
                     "error": result["error"],
                 })
@@ -426,20 +445,39 @@ def main():
 
     status = {
         "dataVersion": DATA_VERSION, "interval": "daily",
-        "frequencyValidation": "median gap <= 3.5 calendar days and >= 12 bars in latest 60 days",
+        "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
         "source": "TSETMC CDN ChartData with ClosingPriceDailyList fallback",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
+        "symbolsWith3PlusValidDailyCandles": sum(
+            1 for row in market
+            if _valid_daily_file(
+                CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
+                str(row.get("instrumentIsin") or ""), market_date, min_count=3,
+            )
+        ),
         "symbolsWith50PlusCandles": sum(
             1 for row in market
             if _valid_daily_file(
                 CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
-                str(row.get("instrumentIsin") or ""), market_date,
+                str(row.get("instrumentIsin") or ""), market_date, min_count=50,
             )
         ),
-        "failedCount": len(failed), "marketIndexCount": len(market_indices),
+        "symbolsWithShortHistory": sum(
+            1 for row in market
+            if _valid_daily_file(
+                CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
+                str(row.get("instrumentIsin") or ""), market_date, min_count=3,
+            ) and not _valid_daily_file(
+                CANDLE_DIR / (str(row.get("instrumentIsin") or "") + ".json"),
+                str(row.get("instrumentIsin") or ""), market_date, min_count=50,
+            )
+        ),
+        "failedCount": len(failed),
+        "insufficientHistoryCount": len(insufficient_history),
+        "insufficientHistory": insufficient_history[:100], "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
         "indexHistoryCount": len(market_indices) + len(sector_indices),
         "skippedCount": skipped, "failed": failed[:100],
@@ -451,8 +489,12 @@ def main():
     }
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
-    if success < max(1, int(total * 0.70)):
-        raise RuntimeError(f"Only {success}/{total} symbols received validated daily OHLC history")
+    eligible_total = total - len(insufficient_history)
+    if eligible_total > 0 and success < max(1, int(eligible_total * 0.70)):
+        raise RuntimeError(
+            f"Only {success}/{eligible_total} symbols with sufficient history "
+            "received validated daily OHLC history"
+        )
 
 
 if __name__ == "__main__":

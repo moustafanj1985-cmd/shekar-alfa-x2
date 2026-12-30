@@ -243,6 +243,18 @@ class DailyCacheValidationTests(unittest.TestCase):
         )
         self.assertTrue(ok, reason)
 
+    def test_short_ipo_cache_is_accepted(self):
+        payload = self.make_payload()
+        payload["candles"] = payload["candles"][-8:]
+        payload["candleCount"] = 8
+        payload["latestCandleDate"] = payload["candles"][-1]["time"]
+        payload["marketDate"] = payload["latestCandleDate"]
+        ok, reason = validate_daily_cache_payload(
+            payload, expected_isin="TEST-ISIN",
+            market_date=payload["marketDate"], max_age_days=0,
+        )
+        self.assertTrue(ok, reason)
+
     def test_duplicate_or_unsorted_dates_are_rejected(self):
         payload = self.make_payload()
         payload["candles"][10]["time"] = payload["candles"][9]["time"]
@@ -281,12 +293,36 @@ class DailyCandleTests(unittest.TestCase):
         self.assertLessEqual(meta["medianCalendarGapDays"], 3.5)
         self.assertGreaterEqual(meta["barsLast60CalendarDays"], 12)
 
+    def test_recent_ipo_with_eight_daily_bars_is_accepted(self):
+        dates = iran_sessions(date(2026, 12, 1), 8)
+        candles = [{"time": d.isoformat()} for d in dates]
+        ok, reason, meta = validate_daily_cadence(candles)
+        self.assertTrue(ok, reason)
+        self.assertTrue(meta["shortHistory"])
+        self.assertEqual(meta["uniqueDates"], 8)
+        self.assertEqual(meta["minimumBarsLast60CalendarDays"], 8)
+
+    def test_recent_ipo_with_only_two_bars_is_insufficient(self):
+        dates = iran_sessions(date(2026, 12, 1), 2)
+        candles = [{"time": d.isoformat()} for d in dates]
+        ok, reason, meta = validate_daily_cadence(candles)
+        self.assertFalse(ok)
+        self.assertIn("INSUFFICIENT_HISTORY", reason)
+        self.assertEqual(meta["uniqueDates"], 2)
+
+    def test_short_weekly_bars_are_rejected(self):
+        dates = [date(2026, 12, 1) + timedelta(days=7 * i) for i in range(8)]
+        candles = [{"time": d.isoformat()} for d in dates]
+        ok, reason, meta = validate_daily_cadence(candles)
+        self.assertFalse(ok)
+        self.assertGreater(meta["medianCalendarGapDays"], 4.5)
+
     def test_weekly_bars_are_rejected(self):
         dates = [date(2026, 1, 3) + timedelta(days=7 * i) for i in range(60)]
         candles = [{"time": d.isoformat()} for d in dates]
         ok, reason, meta = validate_daily_cadence(candles)
         self.assertFalse(ok)
-        self.assertGreater(meta["medianCalendarGapDays"], 3.5)
+        self.assertGreater(meta["medianCalendarGapDays"], 4.5)
 
     def test_tsetmc_chart_payload_decodes_to_daily_ohlcv(self):
         dates = iran_sessions(date(2026, 9, 1), 70)
