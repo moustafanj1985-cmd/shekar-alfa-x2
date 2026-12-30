@@ -871,7 +871,8 @@ def analyze_intraday_bars(all_bars, interval):
     bars = [b for b in (all_bars or []) if not b.get("partial")
             and all(isinstance(b.get(k), (int, float)) and b[k] > 0
                     for k in ("open", "high", "low", "close"))]
-    minimum = 4 if interval == "45m" else 9 if interval == "15m" else 5
+    period = 9 if interval == "15m" else 5
+    minimum = period
     if len(bars) < minimum:
         return {
             "available": False, "pass": False, "candleCount": len(bars),
