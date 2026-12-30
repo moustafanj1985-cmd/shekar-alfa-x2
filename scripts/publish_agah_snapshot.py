@@ -61,9 +61,35 @@ def write_progress(stage, percent, completed=None, total=None, message=None):
         pass
 
 def get_json(session, name, url, params=None):
-    try:
-        response = session.get(url, headers=HEADERS, params=params, timeout=30)
-    except Exception as exc:
+    """Fetch JSON with bounded retries for transient transport and gateway failures."""
+    response = None
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            candidate = session.get(url, headers=HEADERS, params=params, timeout=30)
+            if candidate.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+                print(
+                    f"API_RETRY name={name} status={candidate.status_code} "
+                    f"attempt={attempt}/3",
+                    flush=True,
+                )
+                time.sleep(2 * attempt)
+                continue
+            response = candidate
+            break
+        except Exception as exc:
+            last_error = exc
+            if attempt < 3:
+                print(
+                    f"API_RETRY name={name} error={type(exc).__name__} "
+                    f"attempt={attempt}/3",
+                    flush=True,
+                )
+                time.sleep(2 * attempt)
+                continue
+
+    if response is None:
+        exc = last_error or RuntimeError("request returned no response")
         print(f"API_REQUEST_ERROR name={name} url={url} error={type(exc).__name__}: {str(exc)[:300]}", flush=True)
         raise RuntimeError(f"{name}: request failed ({type(exc).__name__})") from exc
 
