@@ -252,59 +252,6 @@ def get_tsetmc_candles(session, symbol, isin, limit=260, market_date=None):
     return candles[-limit:]
 
 
-TINDEX_SLUG_OVERRIDES = {"فنقره": "نقره", "ونگین": "گنگین", "فساپ": "فپوشش"}
-
-
-def get_tindex_candles(session, symbol, market_date, limit=260):
-    """Fetch complete daily OHLC bars from Tindex's public TSETMC chart proxy."""
-    from urllib.parse import quote
-
-    slug = TINDEX_SLUG_OVERRIDES.get(str(symbol), str(symbol).replace(" ", "-"))
-    encoded = quote(slug, safe="")
-    url = f"https://tindex.app/_data/stock-market/symbol/{encoded}/candles?range=1y&interval=daily"
-    headers = {
-        "Accept": "application/json",
-        "Origin": "https://tindex.app",
-        "Referer": f"https://tindex.app/en/stocks/{encoded}/chart/",
-    }
-    response = session.get(url, headers=headers, timeout=12)
-    response.raise_for_status()
-    payload = response.json()
-    if not payload.get("success"):
-        raise RuntimeError(payload.get("message") or "Tindex candles unavailable")
-    data = payload.get("data") or {}
-    ts = data.get("t") or []
-    arrays = [data.get(k) or [] for k in ("o", "h", "l", "c")]
-    n = min([len(ts)] + [len(a) for a in arrays]) if ts else 0
-    if n < 50:
-        raise RuntimeError(f"Only {n} raw daily bars")
-    days = [int(ts[0])]
-    for delta in ts[1:n]:
-        days.append(days[-1] + int(delta))
-    partial = data.get("partial") or []
-    if len(partial) == n and all(isinstance(x, bool) for x in partial):
-        partial_indices = {i for i, flag in enumerate(partial) if flag}
-    else:
-        partial_indices = {int(x) for x in partial if isinstance(x, (int, float))}
-    epoch = datetime(1970, 1, 1).date()
-    candles = []
-    for i in range(n):
-        op, hi, lo, close = (float(a[i]) for a in arrays)
-        if min(op, hi, lo, close) <= 0 or lo > min(op, close) or hi < max(op, close) or lo > hi:
-            continue
-        day = (epoch + timedelta(days=days[i])).isoformat()
-        candles.append({
-            "time": day, "open": op, "high": hi, "low": lo, "close": close,
-            "volume": None, "value": None, "partial": i in partial_indices,
-        })
-    if len(candles) < 50:
-        raise RuntimeError(f"Only {len(candles)} complete OHLC bars")
-    if candles[-1]["time"] != market_date:
-        raise RuntimeError(f"Latest candle date {candles[-1]['time']} does not match market date {market_date}")
-    return candles[-limit:]
-
-
-
 def ema(values, period):
     if len(values) < period:
         return None
@@ -1446,7 +1393,7 @@ def main():
     sector_names = fetch_tsetmc_sector_names(session, screener)
 
     output = {
-        "source": market_source + " + Tindex chart proxy (TSETMC daily OHLC)",
+        "source": market_source + " + TSETMC daily OHLCV",
         "marketSource": market_source,
         "fetchedAtUtc": fetched_at,
         "marketDate": market_date,
@@ -1474,7 +1421,7 @@ def main():
             "symbolsWith50PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 50),
             "symbolsWith20PlusCandles": sum(1 for cs in candles_by_isin.values() if len(cs) >= 20),
             "snapshotDate": candle_status.get("marketDate"),
-            "source": candle_status.get("source", "Tindex/TSETMC"),
+            "source": candle_status.get("source", "TSETMC CDN daily OHLCV"),
         },
         "technicalStats": technical_stats,
         "supportResistance": support_resistance_by_isin,
