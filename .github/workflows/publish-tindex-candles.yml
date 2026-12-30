@@ -27,10 +27,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install HTTP client
-        run: python -m pip install --disable-pip-version-check requests
+        run: python -m pip install --disable-pip-version-check requests jdatetime
       - name: Fetch and validate daily OHLCV for all market symbols
         timeout-minutes: 55
-        env:\n          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}\n        run: python scripts/publish_tindex_candles.py
+        env:
+          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
+        run: python scripts/publish_tindex_candles.py
       - name: Commit candle cache
         run: |
           git config user.name "github-actions[bot]"
