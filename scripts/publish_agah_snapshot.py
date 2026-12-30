@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from curl_cffi import requests
+from candle_validation import validate_daily_cache_payload
 
 BASE = "https://research.agah.com/backend"
 URLS = {
@@ -61,60 +62,68 @@ def write_progress(stage, percent, completed=None, total=None, message=None):
         pass
 
 def get_json(session, name, url, params=None):
-    """Fetch JSON with bounded retries for transient transport and gateway failures."""
-    response = None
+    """Fetch validated JSON; retry transport, transient HTTP, empty-body and JSON errors."""
+    transient_statuses = {408, 425, 429, 500, 502, 503, 504}
     last_error = None
+
     for attempt in range(1, 4):
+        response = None
+        status = None
         try:
-            candidate = session.get(url, headers=HEADERS, params=params, timeout=30)
-            if candidate.status_code in (429, 500, 502, 503, 504) and attempt < 3:
-                print(
-                    f"API_RETRY name={name} status={candidate.status_code} "
-                    f"attempt={attempt}/3",
-                    flush=True,
-                )
-                time.sleep(2 * attempt)
-                continue
-            response = candidate
-            break
+            response = session.get(
+                url, headers=HEADERS, params=params, timeout=(8, 20)
+            )
+            status = getattr(response, "status_code", None)
+            if status in transient_statuses:
+                raise RuntimeError(f"transient HTTP {status}")
+            if status is not None and status >= 400:
+                raise RuntimeError(f"non-retryable HTTP {status}")
+            response.raise_for_status()
+
+            body = getattr(response, "text", None)
+            if body is not None and not str(body).strip():
+                raise ValueError("empty response body")
+            payload = response.json()
+            if payload is None:
+                raise ValueError("empty JSON payload")
         except Exception as exc:
             last_error = exc
-            if attempt < 3:
+            retryable = (
+                status in transient_statuses
+                or status is None
+                or (status is not None and status < 400 and isinstance(exc, ValueError))
+            )
+            if attempt < 3 and retryable:
+                delay = (1, 2)[attempt - 1]
                 print(
                     f"API_RETRY name={name} error={type(exc).__name__} "
-                    f"attempt={attempt}/3",
+                    f"attempt={attempt}/3 delay={delay}s",
                     flush=True,
                 )
-                time.sleep(2 * attempt)
+                time.sleep(delay)
                 continue
+            print(
+                f"API_REQUEST_ERROR name={name} status={status or 'unknown'} "
+                f"error={type(exc).__name__}: {str(exc)[:240]}",
+                flush=True,
+            )
+            raise RuntimeError(
+                f"{name}: request or JSON validation failed ({type(exc).__name__})"
+            ) from exc
 
-    if response is None:
-        exc = last_error or RuntimeError("request returned no response")
-        print(f"API_REQUEST_ERROR name={name} url={url} error={type(exc).__name__}: {str(exc)[:300]}", flush=True)
-        raise RuntimeError(f"{name}: request failed ({type(exc).__name__})") from exc
+        if not isinstance(payload, dict) or payload.get("isSuccess") is not True:
+            print(
+                f"API_SCHEMA_ERROR name={name} payload_type={type(payload).__name__} "
+                f"sample={str(payload)[:400]!r}",
+                flush=True,
+            )
+            raise RuntimeError(f"{name}: API did not return isSuccess=true")
+        data = payload.get("data")
+        if data is None:
+            raise RuntimeError(f"{name}: missing data field")
+        return data
 
-    body_preview = (getattr(response, "text", "") or "")[:600].replace("\\n", " ")
-    try:
-        response.raise_for_status()
-    except Exception as exc:
-        print(f"API_HTTP_ERROR name={name} status={getattr(response, 'status_code', 'unknown')} body={body_preview!r}", flush=True)
-        raise RuntimeError(f"{name}: HTTP error {getattr(response, 'status_code', 'unknown')}") from exc
-
-    try:
-        payload = response.json()
-    except Exception as exc:
-        print(f"API_JSON_ERROR name={name} status={getattr(response, 'status_code', 'unknown')} body={body_preview!r}", flush=True)
-        raise RuntimeError(f"{name}: invalid JSON ({type(exc).__name__})") from exc
-
-    if not isinstance(payload, dict) or payload.get("isSuccess") is not True:
-        print(f"API_SCHEMA_ERROR name={name} payload_type={type(payload).__name__} sample={str(payload)[:600]!r}", flush=True)
-        raise RuntimeError(f"{name}: API did not return isSuccess=true")
-    data = payload.get("data")
-    if data is None:
-        print(f"API_DATA_MISSING name={name} payload_keys={list(payload.keys())[:30]}", flush=True)
-        raise RuntimeError(f"{name}: missing data field")
-    return data
-
+    raise RuntimeError(f"{name}: request failed ({type(last_error).__name__})")
 
 def normalize_market_rows(data):
     """Accept the documented list response and common wrapped-list variants."""
@@ -817,9 +826,18 @@ def audit_ticks(ticks, sample_limit=3):
     }
 
 
-def check_intraday_session_volume(bars_5m, official_volume):
-    """Compare complete 5m trade-derived volume with independent daily TSETMC volume."""
+def check_intraday_session_volume(bars_5m, official_volume, tick_audit=None):
+    """Compare trade-derived volume with official daily volume; reject ambiguous raw ticks."""
     import math
+
+    audit = tick_audit if isinstance(tick_audit, dict) else {}
+    ambiguous_counts = (
+        "invalid_id", "negative_id", "no_id_identical_extra",
+    )
+    if any(int(audit.get(key) or 0) > 0 for key in ambiguous_counts):
+        return "unknown"
+    if audit.get("conflicting_ids"):
+        return "unknown"
 
     try:
         official = float(official_volume)
@@ -829,6 +847,7 @@ def check_intraday_session_volume(bars_5m, official_volume):
         return "unknown"
 
     total = 0.0
+    complete_bars = 0
     for bar in bars_5m or []:
         if not isinstance(bar, dict) or bar.get("partial"):
             continue
@@ -839,15 +858,19 @@ def check_intraday_session_volume(bars_5m, official_volume):
         if not math.isfinite(volume) or volume < 0:
             return "unknown"
         total += volume
+        complete_bars += 1
 
-    if not math.isfinite(total):
-        return "unknown"
+    if not math.isfinite(total) or complete_bars == 0:
+        return "mismatch"
     return "complete" if round(total) == round(official) else "mismatch"
 
-
 def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, now_minute):
-    by_trade = {}
-    for tick in ticks or []:
+    """Aggregate raw trades without collapsing distinct trades that lack an ID."""
+    by_trade_id = {}
+    unkeyed_trades = []
+    for source_index, tick in enumerate(ticks or []):
+        if not isinstance(tick, dict):
+            continue
         try:
             canceled = tick.get("canceled")
             if canceled is True or canceled == 1 or str(canceled).lower() == "true":
@@ -856,16 +879,49 @@ def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, n
             hour, minute, second = raw_time // 10000, (raw_time // 100) % 100, raw_time % 100
             price = float(tick.get("pTran"))
             volume = float(tick.get("qTitTran"))
-            if hour < 8 or hour > 13 or minute > 59 or second > 59 or price <= 0 or volume <= 0:
+            if (
+                hour < 8 or hour > 13 or minute > 59 or second > 59
+                or price <= 0 or volume <= 0
+            ):
                 continue
-            trade_no = int(tick.get("nTran") or 0)
-            by_trade[f"{trade_no}_{raw_time}_{price}"] = {
-                "minute": hour * 60 + minute, "second": second,
-                "tradeNo": trade_no, "price": price, "volume": volume,
+            raw_id = tick.get("nTran")
+            trade_id = None
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id > 0:
+                trade_id = raw_id
+            elif isinstance(raw_id, str) and raw_id.strip().isdigit() and int(raw_id.strip()) > 0:
+                trade_id = int(raw_id.strip())
+
+            trade = {
+                "minute": hour * 60 + minute,
+                "second": second,
+                "tradeNo": trade_id or 0,
+                "price": price,
+                "volume": volume,
+                "_sourceIndex": source_index,
             }
-        except (TypeError, ValueError):
+            if trade_id is None:
+                # Without a stable exchange ID, two same-time/same-price prints
+                # may still be distinct executions. Preserve both and let audit
+                # status prevent ambiguous duplicates from certifying volume.
+                unkeyed_trades.append(trade)
+                continue
+
+            fingerprint = (raw_time, price, volume)
+            previous = by_trade_id.get(trade_id)
+            if previous is None:
+                by_trade_id[trade_id] = (fingerprint, trade)
+            elif previous[0] != fingerprint:
+                # Conflicting payloads for one trade ID are both retained;
+                # audit_ticks will mark the session as untrusted.
+                unkeyed_trades.append(trade)
+
+        except (TypeError, ValueError, OverflowError):
             continue
-    active = sorted(by_trade.values(), key=lambda x: (x["minute"], x["second"], x["tradeNo"]))
+
+    active = list(by_trade_id.values())
+    active = [item[1] for item in active] + unkeyed_trades
+    active.sort(key=lambda x: (x["minute"], x["second"], x["tradeNo"], x["_sourceIndex"]))
+
     grouped = {}
     for trade in active:
         bucket = (trade["minute"] // interval_minutes) * interval_minutes
@@ -881,6 +937,7 @@ def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, n
             bar["close"] = trade["price"]
             bar["volume"] += trade["volume"]
             bar["tradeCount"] += 1
+
     bars = []
     for bucket, values in sorted(grouped.items()):
         hour, minute = bucket // 60, bucket % 60
@@ -891,7 +948,6 @@ def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, n
             **values, "partial": partial,
         })
     return bars
-
 
 def analyze_intraday_bars(all_bars, interval):
     bars = [b for b in (all_bars or []) if not b.get("partial")
@@ -976,7 +1032,14 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     days_with_trades = 0
     diagnostics = []
     tick_audits = []
+    symbol_timeout = max(
+        10, min(180, int(os.environ.get("INTRADAY_SYMBOL_TIMEOUT_SECONDS", "45")))
+    )
+    symbol_deadline = time.monotonic() + symbol_timeout
     for date_text in dates:
+        if time.monotonic() >= symbol_deadline:
+            diagnostics.append("symbol deadline reached; remaining sessions marked unknown")
+            break
         cached = cached_sessions.get(date_text) if date_text != today_text else None
         if is_reusable_intraday_cache(cached):
             session_bars = cached["bars"]
@@ -997,10 +1060,14 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
                 key: aggregate_tsetmc_ticks(ticks, date_text, minutes, session_closed, now_minute)
                 for key, minutes in (("45m", 45), ("15m", 15), ("5m", 5))
             }
-            cached_sessions[date_text] = {
-                "tickCount": tick_count, "bars": session_bars, "closed": session_closed,
-                "tickAudit": raw_tick_audit,
-            }
+            # Never replace a previously valid session cache with an empty
+            # or unusable response. Ambiguous IDs are retained with their audit
+            # so the volume gate can keep them unconfirmed.
+            if tick_count > 0 and any(session_bars.get(key) for key in session_bars):
+                cached_sessions[date_text] = {
+                    "tickCount": tick_count, "bars": session_bars, "closed": session_closed,
+                    "tickAudit": raw_tick_audit,
+                }
             time.sleep(0.08)
         session_closed = date_text < today_text or (
             date_text == today_text and now_minute >= 12 * 60 + 30
@@ -1010,6 +1077,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
             session_status[date_text] = check_intraday_session_volume(
                 session_bars.get("5m") or [],
                 official_volume,
+                raw_tick_audit,
             )
         if isinstance(raw_tick_audit, dict):
             tick_audits.append({"date": date_text, **raw_tick_audit})
@@ -1018,18 +1086,34 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
             total_ticks += tick_count
         for key in all_bars:
             all_bars[key].extend(session_bars.get(key) or [])
-    cached_sessions = {d: cached_sessions[d] for d in dates if d in cached_sessions}
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps({
-        "insCode": ins_code, "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "sessions": cached_sessions,
-    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    for date_text in dates:
+        session_closed = date_text < today_text or (
+            date_text == today_text and now_minute >= 12 * 60 + 30
+        )
+        if session_closed and date_text not in session_status:
+            session_status[date_text] = "unknown"
     for key in all_bars:
         all_bars[key].sort(key=lambda b: str(b.get("time", "")))
     if not total_ticks:
+        # Keep the last known-good cache untouched when the source returns no
+        # usable trade history for the entire symbol.
         raise RuntimeError("برای جلسات انتخاب‌شده ریزمعامله دریافت نشد؛ " + " | ".join(diagnostics[-6:]))
+    cached_sessions = {d: cached_sessions[d] for d in dates if d in cached_sessions}
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_temp = cache_path.with_suffix(".json.tmp")
+    cache_temp.write_text(json.dumps({
+        "insCode": ins_code, "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "sessions": cached_sessions,
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    cache_temp.replace(cache_path)
     return {
         "dailyConfirmed": True,
+        "status": (
+            "complete" if session_status and all(
+                status == "complete" for status in session_status.values()
+            ) else "mismatch" if "mismatch" in session_status.values()
+            else "unknown"
+        ),
         "intradayComplete": bool(session_status) and all(
             status == "complete" for status in session_status.values()
         ),
@@ -1298,26 +1382,17 @@ def main():
         if not candles and candle_path.exists():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
-                cached_candles = payload.get("candles") or []
-                cache_is_valid_daily = (
-                    payload.get("dataVersion") == 2
-                    and payload.get("interval") == "daily"
-                    and payload.get("frequencyValidated") is True
+                cache_is_valid_daily, cache_reason = validate_daily_cache_payload(
+                    payload, expected_isin=isin, market_date=market_date,
+                    max_age_days=4, min_count=50,
                 )
-                if not cache_is_valid_daily:
-                    cached_candles = []
-                latest_cached_date = str(cached_candles[-1].get("time") or "") if cached_candles else ""
-                try:
-                    cached_age_days = (
-                        datetime.strptime(market_date, "%Y-%m-%d").date()
-                        - datetime.strptime(latest_cached_date, "%Y-%m-%d").date()
-                    ).days
-                except (TypeError, ValueError):
-                    cached_age_days = None
-                # During an open session the latest completed daily candle is normally
-                # the previous session. Reuse it for discovery, never for same-day final confirmation.
-                if cached_age_days is not None and 0 <= cached_age_days <= 4:
-                    candles = cached_candles
+                if cache_is_valid_daily:
+                    candles = payload["candles"]
+                else:
+                    print(
+                        "DAILY_CACHE_REJECTED", str(isin),
+                        str(cache_reason)[:160], flush=True,
+                    )
             except Exception:
                 candles = []
         candles_by_isin[isin] = candles
@@ -1513,6 +1588,9 @@ def main():
             except Exception as exc:
                 message = str(exc)[:220]
                 intraday_candles[isin] = {
+                    "dailyConfirmed": True, "status": "failed",
+                    "reason": message, "intradayComplete": False,
+                    "intradaySessions": {},
                     "historySessions": 0, "source": "TSETMC Trade API",
                     "timeframes": {
                         key: {"available": False, "pass": False, "candleCount": 0, "reason": message, "candles": []}

@@ -133,4 +133,63 @@ assert(!chartSelectHandler.includes("$('filter').value=") &&
        !chartSelectHandler.includes("$('query').value="),
   'changing chart symbol must not clear or narrow the screener list');
 
-process.stdout.write('PASS: full-market scope, 20-session intraday scan, dual-timeframe checks, 7 report metrics, and screener list persistence\n');
+
+const entryPlanSource = extractFunction('entryPlan');
+const entryPlanRuntime = new Function('num', entryPlanSource + '; return entryPlan;')(
+  value => value === null || value === undefined || value === '' ? null : Number(value)
+);
+const dailyReady = {
+  technical: {
+    available:true, technicalScreenPass:true, finalPass:true,
+    lastClose:100, sma20:98
+  },
+  supportResistance: {
+    available:true, lastClose:100,
+    supports:[{price:95}], resistances:[{price:110},{price:120}]
+  },
+  intraday: {
+    dailyConfirmed:true, intradayComplete:false,
+    intradaySessions:{'2026-12-29':'mismatch'},
+    timeframes:{
+      '45m':{available:true,pass:true},
+      '15m':{available:true,pass:true},
+      '5m':{available:true,pass:true}
+    }
+  }
+};
+const dailyOnlyPlan = entryPlanRuntime(dailyReady);
+assert.strictEqual(dailyReady.technical.finalPass, true,
+  'daily technical confirmation must remain available when intraday volume mismatches');
+assert.strictEqual(dailyReady.technical.technicalScreenPass, true,
+  'daily technical screen must not be invalidated by intraday failure');
+assert.strictEqual(dailyOnlyPlan.low, undefined,
+  'intraday volume mismatch must suppress entry range');
+assert.strictEqual(dailyOnlyPlan.high, undefined,
+  'intraday volume mismatch must suppress entry range');
+assert.strictEqual(dailyOnlyPlan.status, 'حجم ریزمعاملات تأیید نشد',
+  'volume mismatch must be surfaced as an explicit entry block');
+
+const noIntraday = JSON.parse(JSON.stringify(dailyReady));
+delete noIntraday.intraday;
+const noIntradayPlan = entryPlanRuntime(noIntraday);
+assert.strictEqual(noIntradayPlan.low, undefined,
+  'missing intraday data must not produce an entry range');
+assert.strictEqual(noIntradayPlan.status, 'در انتظار تأیید درون‌روزی',
+  'missing intraday data must be reported as pending, not as a daily-analysis failure');
+
+const fullyConfirmed = JSON.parse(JSON.stringify(dailyReady));
+fullyConfirmed.intraday.intradayComplete = true;
+fullyConfirmed.intraday.intradaySessions = {'2026-12-29':'complete'};
+const confirmedPlan = entryPlanRuntime(fullyConfirmed);
+assert(Number.isFinite(confirmedPlan.low) && Number.isFinite(confirmedPlan.high),
+  'a fully volume-verified and multi-timeframe-confirmed setup may produce an entry range');
+assert(confirmedPlan.high >= confirmedPlan.low,
+  'confirmed entry range must be ordered');
+
+const failedDaily = JSON.parse(JSON.stringify(dailyReady));
+failedDaily.technical.finalPass = false;
+const failedDailyPlan = entryPlanRuntime(failedDaily);
+assert.strictEqual(failedDailyPlan.status, 'فیلتر نهایی روزانه کامل نیست',
+  'daily failure must be reported independently of intraday status');
+
+process.stdout.write('PASS: full-market scope, daily/intraday separation, volume gate, entry-range release, 20-session scan, and screener list persistence\n');

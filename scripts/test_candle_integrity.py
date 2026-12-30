@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
-from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks, check_intraday_session_volume
+from candle_validation import validate_daily_cache_payload
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks, check_intraday_session_volume, get_json
 
 
 def iran_sessions(start, count):
@@ -61,6 +62,60 @@ class RawTickAuditTests(unittest.TestCase):
         self.assertEqual(ticks, original)
 
 
+class JsonRetryTests(unittest.TestCase):
+    class Response:
+        def __init__(self, status, payload=None, text="{}"):
+            self.status_code = status
+            self.payload = payload
+            self.text = text
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            if isinstance(self.payload, Exception):
+                raise self.payload
+            return self.payload
+
+    class Session:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def get(self, *args, **kwargs):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    def test_invalid_json_retries_then_returns_valid_data(self):
+        session = self.Session([
+            self.Response(200, ValueError("invalid json"), text="not-json"),
+            self.Response(200, {"isSuccess": True, "data": {"rows": [1]}}),
+        ])
+        from unittest.mock import patch
+        with patch("publish_agah_snapshot.time.sleep"):
+            result = get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(result, {"rows": [1]})
+        self.assertEqual(session.calls, 2)
+
+    def test_transient_http_retries_then_returns_valid_data(self):
+        session = self.Session([
+            self.Response(503, {"error": "busy"}),
+            self.Response(200, {"isSuccess": True, "data": [1, 2]}),
+        ])
+        from unittest.mock import patch
+        with patch("publish_agah_snapshot.time.sleep"):
+            result = get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(result, [1, 2])
+        self.assertEqual(session.calls, 2)
+
+    def test_permanent_http_error_is_not_retried(self):
+        session = self.Session([self.Response(404, {"error": "missing"})])
+        with self.assertRaises(RuntimeError):
+            get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(session.calls, 1)
+
+
 class IntradaySessionVolumeTests(unittest.TestCase):
     def test_exact_volume_match(self):
         bars = [
@@ -106,6 +161,115 @@ class IntradayCacheTests(unittest.TestCase):
     def test_open_session_cache_is_not_reused(self):
         cached = {"closed": False, "tickCount": 3, "bars": {"5m": [{"close": 100}]}}
         self.assertFalse(is_reusable_intraday_cache(cached))
+
+
+    def test_ambiguous_raw_tick_audit_cannot_certify_volume(self):
+        bars = [{"volume": 200, "partial": False}]
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 1, "negative_id": 0, "no_id_identical_extra": 0, "conflicting_ids": []},
+            ),
+            "unknown",
+        )
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 0, "negative_id": 0, "no_id_identical_extra": 1, "conflicting_ids": []},
+            ),
+            "unknown",
+        )
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 0, "negative_id": 0, "no_id_identical_extra": 0, "conflicting_ids": [123]},
+            ),
+            "unknown",
+        )
+
+    def test_same_time_same_price_without_trade_ids_are_not_collapsed(self):
+        ticks = [
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10},
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 20},
+        ]
+        bars = aggregate_tsetmc_ticks(ticks, "2026-12-29", 5, True, 750)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0]["tradeCount"], 2)
+        self.assertEqual(bars[0]["volume"], 30)
+
+    def test_exact_duplicate_with_same_positive_trade_id_is_counted_once(self):
+        tick = {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 55}
+        bars = aggregate_tsetmc_ticks([tick, dict(tick)], "2026-12-29", 5, True, 750)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0]["tradeCount"], 1)
+        self.assertEqual(bars[0]["volume"], 10)
+
+    def test_conflicting_positive_trade_id_keeps_both_rows_for_audit_block(self):
+        ticks = [
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 55},
+            {"canceled": False, "hEven": 90000, "pTran": 101, "qTitTran": 20, "nTran": 55},
+        ]
+        bars = aggregate_tsetmc_ticks(ticks, "2026-12-29", 5, True, 750)
+        self.assertEqual(bars[0]["tradeCount"], 2)
+        self.assertEqual(bars[0]["volume"], 30)
+        audit = audit_ticks(ticks)
+        self.assertEqual(audit["conflicting_ids"], [55])
+        self.assertEqual(check_intraday_session_volume(bars, 30, audit), "unknown")
+
+
+class DailyCacheValidationTests(unittest.TestCase):
+    def make_payload(self):
+        dates = iran_sessions(date(2026, 9, 1), 70)
+        candles = []
+        for i, day in enumerate(dates):
+            base = 1000 + i
+            candles.append({
+                "time": day.isoformat(), "open": base, "high": base + 10,
+                "low": base - 5, "close": base + 5, "volume": 1000,
+                "value": 100000,
+            })
+        return {
+            "dataVersion": 2, "isin": "TEST-ISIN", "marketDate": dates[-1].isoformat(),
+            "latestCandleDate": dates[-1].isoformat(), "interval": "daily",
+            "frequencyValidated": True, "candleCount": len(candles),
+            "candles": candles,
+        }
+
+    def test_valid_daily_cache_is_accepted(self):
+        payload = self.make_payload()
+        ok, reason = validate_daily_cache_payload(
+            payload, expected_isin="TEST-ISIN",
+            market_date=payload["marketDate"], max_age_days=0,
+        )
+        self.assertTrue(ok, reason)
+
+    def test_duplicate_or_unsorted_dates_are_rejected(self):
+        payload = self.make_payload()
+        payload["candles"][10]["time"] = payload["candles"][9]["time"]
+        ok, _ = validate_daily_cache_payload(
+            payload, expected_isin="TEST-ISIN", market_date=payload["marketDate"],
+        )
+        self.assertFalse(ok)
+
+    def test_inconsistent_ohlc_is_rejected(self):
+        payload = self.make_payload()
+        payload["candles"][-1]["low"] = payload["candles"][-1]["high"] + 1
+        ok, _ = validate_daily_cache_payload(
+            payload, expected_isin="TEST-ISIN", market_date=payload["marketDate"],
+        )
+        self.assertFalse(ok)
+
+    def test_wrong_isin_and_stale_cache_are_rejected(self):
+        payload = self.make_payload()
+        ok, _ = validate_daily_cache_payload(
+            payload, expected_isin="OTHER", market_date=payload["marketDate"],
+        )
+        self.assertFalse(ok)
+        later = (date.fromisoformat(payload["marketDate"]) + timedelta(days=10)).isoformat()
+        ok, _ = validate_daily_cache_payload(
+            payload, expected_isin="TEST-ISIN", market_date=later, max_age_days=4,
+        )
+        self.assertFalse(ok)
 
 
 class DailyCandleTests(unittest.TestCase):

@@ -23,6 +23,8 @@ jobs:
         run: python scripts/test_security.py
       - name: Test daily and intraday candle integrity
         run: python scripts/test_candle_integrity.py
+      - name: Test intraday screening and entry gating
+        run: node scripts/test_intraday_screening.js
       - name: Validate optional local watchlist if present
         run: |
           python -c "import json,pathlib; p=pathlib.Path('watchlist.json'); json.load(p.open(encoding='utf-8')) if p.exists() else None"
