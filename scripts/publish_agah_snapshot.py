@@ -717,6 +717,80 @@ def fetch_tsetmc_trade_rows(session, ins_code, date_text, today_text, headers):
     return [], diagnostics
 
 
+def audit_ticks(ticks, sample_limit=3):
+    """Audit raw TSETMC rows before filtering or aggregation; never mutate input."""
+    from collections import Counter, defaultdict
+    import re
+
+    by_id = defaultdict(list)
+    no_id = Counter()
+    invalid_id = 0
+    negative_id = 0
+    total = 0
+
+    for tick in ticks or []:
+        total += 1
+        tick = tick if isinstance(tick, dict) else {"_raw": tick}
+        raw_id = tick.get("nTran")
+        trade_id = None
+
+        if raw_id is None or raw_id == "" or raw_id == 0 or raw_id == "0":
+            trade_id = 0
+        elif isinstance(raw_id, bool):
+            invalid_id += 1
+        elif isinstance(raw_id, int):
+            trade_id = raw_id
+        elif isinstance(raw_id, str) and re.fullmatch(r"[+-]?\\d+", raw_id.strip()):
+            try:
+                trade_id = int(raw_id.strip())
+            except ValueError:
+                invalid_id += 1
+        else:
+            # In particular, do not silently truncate floats such as 12.7.
+            invalid_id += 1
+
+        try:
+            row = json.dumps(tick, sort_keys=True, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            row = repr(tick)
+
+        if trade_id is None:
+            continue
+        if trade_id < 0:
+            negative_id += 1
+        elif trade_id == 0:
+            no_id[row] += 1
+        else:
+            by_id[trade_id].append(row)
+
+    exact_duplicates = sum(
+        len(rows) - len(set(rows)) for rows in by_id.values()
+    )
+    conflicting = [
+        trade_id for trade_id, rows in by_id.items()
+        if len(set(rows)) > 1
+    ]
+    conflict_samples = []
+    for trade_id in sorted(conflicting)[:max(0, sample_limit)]:
+        rows = by_id[trade_id]
+        unique_rows = list(dict.fromkeys(rows))
+        conflict_samples.append({
+            "nTran": trade_id,
+            "rows": [json.loads(row) for row in unique_rows[:2]],
+        })
+
+    return {
+        "total": total,
+        "no_id": sum(no_id.values()),
+        "invalid_id": invalid_id,
+        "negative_id": negative_id,
+        "no_id_identical_extra": sum(count - 1 for count in no_id.values()),
+        "exact_duplicates": exact_duplicates,
+        "conflicting_ids": sorted(conflicting),
+        "conflict_samples": conflict_samples,
+    }
+
+
 def aggregate_tsetmc_ticks(ticks, date_text, interval_minutes, session_closed, now_minute):
     by_trade = {}
     for tick in ticks or []:
@@ -837,22 +911,35 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     total_ticks = 0
     days_with_trades = 0
     diagnostics = []
+    tick_audits = []
     for date_text in dates:
         cached = cached_sessions.get(date_text) if date_text != today_text else None
         if is_reusable_intraday_cache(cached):
             session_bars = cached["bars"]
             tick_count = int(cached.get("tickCount") or 0)
+            raw_tick_audit = cached.get("tickAudit")
         else:
             ticks, route_notes = fetch_tsetmc_trade_rows(session, ins_code, date_text, today_text, headers)
             diagnostics.extend(route_notes[-2:])
             tick_count = len(ticks)
+            raw_tick_audit = audit_ticks(ticks)
+            if raw_tick_audit["conflicting_ids"] or raw_tick_audit["invalid_id"] or raw_tick_audit["negative_id"] or raw_tick_audit["no_id_identical_extra"]:
+                print("TSETMC_RAW_TICK_AUDIT", json.dumps({
+                    "symbol": symbol, "isin": isin, "date": date_text,
+                    **raw_tick_audit,
+                }, ensure_ascii=False, separators=(",", ":")), flush=True)
             session_closed = date_text < today_text or (date_text == today_text and now_minute >= 12 * 60 + 30)
             session_bars = {
                 key: aggregate_tsetmc_ticks(ticks, date_text, minutes, session_closed, now_minute)
                 for key, minutes in (("45m", 45), ("15m", 15), ("5m", 5))
             }
-            cached_sessions[date_text] = {"tickCount": tick_count, "bars": session_bars, "closed": session_closed}
+            cached_sessions[date_text] = {
+                "tickCount": tick_count, "bars": session_bars, "closed": session_closed,
+                "tickAudit": raw_tick_audit,
+            }
             time.sleep(0.08)
+        if isinstance(raw_tick_audit, dict):
+            tick_audits.append({"date": date_text, **raw_tick_audit})
         if tick_count:
             days_with_trades += 1
             total_ticks += tick_count
@@ -870,6 +957,16 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
         raise RuntimeError("برای جلسات انتخاب‌شده ریزمعامله دریافت نشد؛ " + " | ".join(diagnostics[-6:]))
     return {
         "dailyConfirmed": True, "insCode": ins_code, "tickCount": total_ticks,
+        "tickAudit": {
+            "sessions": tick_audits,
+            "total": sum(x.get("total", 0) for x in tick_audits),
+            "no_id": sum(x.get("no_id", 0) for x in tick_audits),
+            "invalid_id": sum(x.get("invalid_id", 0) for x in tick_audits),
+            "negative_id": sum(x.get("negative_id", 0) for x in tick_audits),
+            "no_id_identical_extra": sum(x.get("no_id_identical_extra", 0) for x in tick_audits),
+            "exact_duplicates": sum(x.get("exact_duplicates", 0) for x in tick_audits),
+            "conflicting_ids": sum(len(x.get("conflicting_ids", [])) for x in tick_audits),
+        },
         "daysRequested": len(dates), "daysWithTrades": days_with_trades,
         "historySessions": len(dates), "source": "TSETMC Trade API — معاملات واقعی",
         "sessionDate": dates[-1], "sessionStatus": "تجمیع ریزمعاملات؛ کندل‌های ناتمام از تأیید حذف می‌شوند",
