@@ -238,7 +238,6 @@ def normalize_brsapi_all_symbols(rows):
 
 def fetch_brsapi_all_symbols(session, cache_seconds=3600):
     """Fetch whole-market quotes once per cache window; never expose the API key."""
-    import math
 
     api_key = os.environ.get("BRS_API_KEY", "").strip()
     if not api_key:
@@ -1342,7 +1341,7 @@ def main():
                 market_source = "BrsApi AllSymbols type=1 fallback"
                 print(f"BRSAPI_MARKET_FALLBACK_ACCEPTED rows={len(market)}", flush=True)
             except Exception as exc:
-                print("BRSAPI_MARKET_FALLBACK_ERROR", type(exc).__name__, str(exc)[:200], flush=True)
+                print("BRSAPI_MARKET_FALLBACK_ERROR", type(exc).__name__, flush=True)
         # If BrsApi is unavailable, retain the existing same-date Agah screener fallback.
         if isinstance(market, list) and len(market) >= 500:
             pass
