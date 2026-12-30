@@ -139,6 +139,148 @@ def normalize_market_rows(data):
 
 
 
+
+def normalize_brsapi_all_symbols(rows):
+    """Map BrsApi AllSymbols rows into the dashboard's market-row schema.
+
+    Deliberately leaves Agah-only X2 fields (cash-flow value, 30-day relative
+    volume, and tradability) unset when the provider does not supply them.
+    """
+    import math
+
+    if not isinstance(rows, list):
+        raise RuntimeError("BrsApi AllSymbols response is not a JSON array")
+
+    def number(row, key):
+        try:
+            value = float(row.get(key))
+            return value if math.isfinite(value) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    output, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        isin = str(row.get("isin") or "").strip().upper()
+        symbol = str(row.get("l18") or "").strip()
+        if not isin or not symbol or isin in seen:
+            continue
+        last = number(row, "pl")
+        close = number(row, "pc")
+        if (last is None or last <= 0) and (close is None or close <= 0):
+            continue
+        last = last if last is not None and last > 0 else close
+        close = close if close is not None and close > 0 else last
+
+        buy_count = number(row, "Buy_CountI")
+        sell_count = number(row, "Sell_CountI")
+        buy_volume = number(row, "Buy_I_Volume")
+        sell_volume = number(row, "Sell_I_Volume")
+        buy_per_capita = (buy_volume / buy_count
+                          if buy_volume is not None and buy_count and buy_count > 0 else None)
+        sell_per_capita = (sell_volume / sell_count
+                           if sell_volume is not None and sell_count and sell_count > 0 else None)
+        buyer_power = (buy_per_capita / sell_per_capita
+                       if buy_per_capita is not None and sell_per_capita
+                       and sell_per_capita > 0 else None)
+
+        seen.add(isin)
+        output.append({
+            "instrumentIsin": isin,
+            "symbol": symbol,
+            "companyName": row.get("l30"),
+            "pageUrl": "/stock/" + isin,
+            "icon": None,
+            "marketPositionColor": "",
+            "marketName": str(row.get("m") or "نامشخص"),
+            "lastPrice": last,
+            "lastPriceChangePercent": number(row, "plp"),
+            "closingPriceToday": close,
+            "closingPriceTodayChangePercent": number(row, "pcp"),
+            "firstPrice": number(row, "pf"),
+            "minPrice": number(row, "pmin"),
+            "maxPrice": number(row, "pmax"),
+            "affect": None,
+            "tradeCapital": number(row, "tval"),
+            "tradeQuantity": number(row, "tvol"),
+            "tradeCount": number(row, "tno"),
+            "marketCapital": number(row, "mv"),
+            "floatingStocksPercent": number(row, "ff"),
+            "eps": number(row, "eps"),
+            "pe": number(row, "pe"),
+            "sectorCode": str(row.get("cs_id") or ""),
+            "sectorName": row.get("cs"),
+            "individualBuyPerCapita": buy_per_capita,
+            "individualSellPerCapita": sell_per_capita,
+            "individualBuyMinusSellVolume": (
+                buy_volume - sell_volume
+                if buy_volume is not None and sell_volume is not None else None
+            ),
+            "customerPowerByFormula": buyer_power,
+            "dataTime": row.get("time"),
+            "queueValue": None,
+            "queueVolume": None,
+            "queueType": None,
+            "maximumCashFlow": None,
+            "suspiciousValue": None,
+            "status": {
+                "shortStatusTitle": "نامشخص",
+                "isOkToTrade": None,
+                "title": "وضعیت مجاز بودن از این endpoint دریافت نمی‌شود",
+                "color": "Gray",
+            },
+        })
+    if len(output) < 500:
+        raise RuntimeError(f"BrsApi AllSymbols returned only {len(output)} valid unique symbols")
+    return output
+
+
+def fetch_brsapi_all_symbols(session, cache_seconds=3600):
+    """Fetch whole-market quotes once per cache window; never expose the API key."""
+
+    api_key = os.environ.get("BRS_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("BRS_API_KEY is not configured")
+
+    cache_path = Path("data/brsapi-all-symbols-cache.json")
+    now = datetime.now(timezone.utc)
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            fetched = datetime.fromisoformat(str(cached.get("fetchedAtUtc", "")).replace("Z", "+00:00"))
+            age = (now - fetched.astimezone(timezone.utc)).total_seconds()
+            cached_rows = normalize_brsapi_all_symbols(cached.get("rows"))
+            if 0 <= age < cache_seconds:
+                print(f"BRSAPI_ALLSYMBOLS_CACHE_HIT ageSeconds={int(age)} rows={len(cached_rows)}", flush=True)
+                return cached_rows
+        except Exception as exc:
+            print("BRSAPI_ALLSYMBOLS_CACHE_REJECTED", type(exc).__name__, str(exc)[:160], flush=True)
+
+    response = session.get(
+        "https://Api.BrsApi.ir/Tsetmc/AllSymbols.php",
+        params={"key": api_key, "type": "1"},
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+        },
+        timeout=(8, 25),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    normalized = normalize_brsapi_all_symbols(payload)
+    # Persist only the provider response; never persist the key or request URL.
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    temp = cache_path.with_suffix(".json.tmp")
+    temp.write_text(json.dumps({
+        "fetchedAtUtc": now.isoformat(), "source": "BrsApi AllSymbols type=1",
+        "rows": payload,
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temp.replace(cache_path)
+    print(f"BRSAPI_ALLSYMBOLS_FETCH_OK rows={len(normalized)}", flush=True)
+    return normalized
+
+
 def fetch_tsetmc_sector_names(session, screener_rows):
     """Resolve numeric Agah SectorCode values to official TSETMC Persian sector names."""
     from urllib.parse import quote
@@ -1191,67 +1333,82 @@ def main():
 
     market_source = "Agah market/instrumentInfo"
     if not isinstance(market, list) or len(market) < 500:
-        # Fallback from the independent Agah screener endpoint. Accept only
-        # same-session, explicitly tradable rows with real price and volume.
-        fallback = []
-        for row in screener:
-            isin = str(row.get("InstrumentIsin") or "").strip()
-            symbol = str(row.get("Symbol") or "").strip()
-            row_date = str(row.get("LastTradeDateTime") or "")[:10]
-            tradable = row.get("IsOkToTrade") is True or str(row.get("IsOkToTrade")).lower() in ("1", "true")
+        # Optional personal/local fallback. The API key is intentionally not
+        # wired into public GitHub Actions workflows or browser-side code.
+        if os.environ.get("BRS_API_KEY", "").strip():
             try:
-                price = float(row.get("LastPrice") or 0)
-                volume = float(row.get("TradeQuantity") or 0)
-            except (TypeError, ValueError):
-                continue
-            if not isin or not symbol or row_date != market_date or not tradable or price <= 0 or volume <= 0:
-                continue
-            market_name = str(row.get("MarketName") or row.get("MarketPositionName") or "").strip()
-            if not market_name:
-                market_name = "بورس" if isin.startswith("IRO1") else ("فرابورس" if isin.startswith("IRO3") else "نامشخص")
-            def as_number(*keys):
-                for key in keys:
-                    value = row.get(key)
-                    try:
-                        if value is not None and value != "":
-                            return float(value)
-                    except (TypeError, ValueError):
-                        pass
-                return None
-            fallback.append({
-                "instrumentIsin": isin, "symbol": symbol,
-                "companyName": row.get("CompanyName"), "pageUrl": "/stock/" + isin,
-                "icon": row.get("Icon"), "marketPositionColor": row.get("MarketPositionColor") or "",
-                "marketName": market_name, "lastPrice": price,
-                "lastPriceChangePercent": as_number("LastPriceChangePercent", "LastPriceChangePercent2"),
-                "closingPriceToday": as_number("ClosingPriceToday", "ClosingPriceToday2") or price,
-                "closingPriceTodayChangePercent": as_number("ClosingPriceTodayChangePercent", "ClosingPriceTodayChangePercent2"),
-                "firstPrice": as_number("FirstPrice"), "minPrice": as_number("MinPrice"), "maxPrice": as_number("MaxPrice"),
-                "affect": as_number("Affect"), "suspiciousValue": as_number("SuspiciousValue"),
-                "tradeCapital": as_number("TradeCapital"), "tradeQuantity": volume,
-                "tradeCount": as_number("TradeCount"), "ownershipChangePercentage": as_number("OwnershipChangePercentage"),
-                "marketCapital": as_number("MarketCapital"), "floatingStockCapital": as_number("FloatingStockCapital"),
-                "floatingStocksPercent": as_number("FloatingStocksPercent"),
-                "maximumCashFlow": as_number("MaximumCashFlow"),
-                "individualBuyPerCapita": as_number("IndividualBuyPerCapita"),
-                "individualSellPerCapita": as_number("IndividualSellPerCapita"),
-                "individualBuyMinusSellPerCapital": as_number("IndividualBuyMinusSellPerCapital"),
-                "customerPowerByFormula": as_number("CustomerPowerByFormula"),
-                "queueValue": as_number("SellBuyQueueValue"), "queueVolume": as_number("SellBuyQueueVolume"),
-                "queueType": row.get("SellBuyQueueType"),
-                "status": {"shortStatusTitle": row.get("ShortStatusTitle") or "",
-                           "isOkToTrade": True, "title": row.get("ShortStatusTitle") or "مجاز",
-                           "color": "Green"},
-            })
-        if len(fallback) < 500:
-            raise RuntimeError(
-                f"Market endpoint returned {len(market) if isinstance(market, list) else 'invalid'} rows; "
-                f"validated same-date tradable screener fallback has only {len(fallback)} rows; "
-                "previous snapshot preserved"
-            )
-        market = fallback
-        market_source = "Agah stockScreener/data fallback (same-date tradable rows)"
-        print(f"MARKET_FALLBACK_ACCEPTED rows={len(market)} marketDate={market_date}", flush=True)
+                market = fetch_brsapi_all_symbols(session)
+                market_source = "BrsApi AllSymbols type=1 fallback"
+                print(f"BRSAPI_MARKET_FALLBACK_ACCEPTED rows={len(market)}", flush=True)
+            except Exception as exc:
+                print("BRSAPI_MARKET_FALLBACK_ERROR", type(exc).__name__, flush=True)
+        # If BrsApi is unavailable, retain the existing same-date Agah screener fallback.
+        if isinstance(market, list) and len(market) >= 500:
+            pass
+        else:
+            market = []
+        if len(market) < 500:
+            # Fallback from the independent Agah screener endpoint. Accept only
+            # same-session, explicitly tradable rows with real price and volume.
+            fallback = []
+            for row in screener:
+                isin = str(row.get("InstrumentIsin") or "").strip()
+                symbol = str(row.get("Symbol") or "").strip()
+                row_date = str(row.get("LastTradeDateTime") or "")[:10]
+                tradable = row.get("IsOkToTrade") is True or str(row.get("IsOkToTrade")).lower() in ("1", "true")
+                try:
+                    price = float(row.get("LastPrice") or 0)
+                    volume = float(row.get("TradeQuantity") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if not isin or not symbol or row_date != market_date or not tradable or price <= 0 or volume <= 0:
+                    continue
+                market_name = str(row.get("MarketName") or row.get("MarketPositionName") or "").strip()
+                if not market_name:
+                    market_name = "بورس" if isin.startswith("IRO1") else ("فرابورس" if isin.startswith("IRO3") else "نامشخص")
+                def as_number(*keys):
+                    for key in keys:
+                        value = row.get(key)
+                        try:
+                            if value is not None and value != "":
+                                return float(value)
+                        except (TypeError, ValueError):
+                            pass
+                    return None
+                fallback.append({
+                    "instrumentIsin": isin, "symbol": symbol,
+                    "companyName": row.get("CompanyName"), "pageUrl": "/stock/" + isin,
+                    "icon": row.get("Icon"), "marketPositionColor": row.get("MarketPositionColor") or "",
+                    "marketName": market_name, "lastPrice": price,
+                    "lastPriceChangePercent": as_number("LastPriceChangePercent", "LastPriceChangePercent2"),
+                    "closingPriceToday": as_number("ClosingPriceToday", "ClosingPriceToday2") or price,
+                    "closingPriceTodayChangePercent": as_number("ClosingPriceTodayChangePercent", "ClosingPriceTodayChangePercent2"),
+                    "firstPrice": as_number("FirstPrice"), "minPrice": as_number("MinPrice"), "maxPrice": as_number("MaxPrice"),
+                    "affect": as_number("Affect"), "suspiciousValue": as_number("SuspiciousValue"),
+                    "tradeCapital": as_number("TradeCapital"), "tradeQuantity": volume,
+                    "tradeCount": as_number("TradeCount"), "ownershipChangePercentage": as_number("OwnershipChangePercentage"),
+                    "marketCapital": as_number("MarketCapital"), "floatingStockCapital": as_number("FloatingStockCapital"),
+                    "floatingStocksPercent": as_number("FloatingStocksPercent"),
+                    "maximumCashFlow": as_number("MaximumCashFlow"),
+                    "individualBuyPerCapita": as_number("IndividualBuyPerCapita"),
+                    "individualSellPerCapita": as_number("IndividualSellPerCapita"),
+                    "individualBuyMinusSellPerCapital": as_number("IndividualBuyMinusSellPerCapital"),
+                    "customerPowerByFormula": as_number("CustomerPowerByFormula"),
+                    "queueValue": as_number("SellBuyQueueValue"), "queueVolume": as_number("SellBuyQueueVolume"),
+                    "queueType": row.get("SellBuyQueueType"),
+                    "status": {"shortStatusTitle": row.get("ShortStatusTitle") or "",
+                               "isOkToTrade": True, "title": row.get("ShortStatusTitle") or "مجاز",
+                               "color": "Green"},
+                })
+            if len(fallback) < 500:
+                raise RuntimeError(
+                    f"Market endpoint returned {len(market) if isinstance(market, list) else 'invalid'} rows; "
+                    f"validated same-date tradable screener fallback has only {len(fallback)} rows; "
+                    "previous snapshot preserved"
+                )
+            market = fallback
+            market_source = "Agah stockScreener/data fallback (same-date tradable rows)"
+            print(f"MARKET_FALLBACK_ACCEPTED rows={len(market)} marketDate={market_date}", flush=True)
     write_progress("market_received", 15, message="داده تابلو و غربالگر دریافت شد")
 
     counts = {}
