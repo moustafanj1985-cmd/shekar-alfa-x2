@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 
 def validate_daily_cache_payload(
-    payload, expected_isin=None, market_date=None, max_age_days=4, min_count=50
+    payload, expected_isin=None, market_date=None, max_age_days=4, min_count=3
 ):
     """Return (valid, reason) after checking metadata, chronology, OHLC and cadence."""
     if not isinstance(payload, dict):
@@ -57,6 +57,8 @@ def validate_daily_cache_payload(
     if payload.get("latestCandleDate") != dates[-1].isoformat():
         return False, "latest candle date metadata mismatch"
 
+    if len(dates) < 3:
+        return False, "insufficient daily history (fewer than 3 distinct bars)"
     gaps = [(b - a).days for a, b in zip(dates[-41:-1], dates[-40:]) if b > a]
     if not gaps:
         return False, "insufficient dates for cadence validation"
@@ -64,7 +66,9 @@ def validate_daily_cache_payload(
     median_gap = statistics.median(gaps)
     recent_cutoff = dates[-1] - timedelta(days=60)
     recent_count = sum(1 for day in dates if day >= recent_cutoff)
-    if median_gap > 3.5 or recent_count < 12:
+    history_span = (dates[-1] - dates[0]).days
+    minimum_recent = min(12, len(dates)) if history_span <= 60 else 12
+    if median_gap > 4.5 or recent_count < minimum_recent:
         return False, "daily cadence validation failed"
 
     if market_date is not None:
