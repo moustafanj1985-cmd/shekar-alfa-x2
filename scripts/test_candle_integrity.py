@@ -108,6 +108,60 @@ class IntradayCacheTests(unittest.TestCase):
         self.assertFalse(is_reusable_intraday_cache(cached))
 
 
+    def test_ambiguous_raw_tick_audit_cannot_certify_volume(self):
+        bars = [{"volume": 200, "partial": False}]
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 1, "negative_id": 0, "no_id_identical_extra": 0, "conflicting_ids": []},
+            ),
+            "unknown",
+        )
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 0, "negative_id": 0, "no_id_identical_extra": 1, "conflicting_ids": []},
+            ),
+            "unknown",
+        )
+        self.assertEqual(
+            check_intraday_session_volume(
+                bars, 200,
+                {"invalid_id": 0, "negative_id": 0, "no_id_identical_extra": 0, "conflicting_ids": [123]},
+            ),
+            "unknown",
+        )
+
+    def test_same_time_same_price_without_trade_ids_are_not_collapsed(self):
+        ticks = [
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10},
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 20},
+        ]
+        bars = aggregate_tsetmc_ticks(ticks, "2026-12-29", 5, True, 750)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0]["tradeCount"], 2)
+        self.assertEqual(bars[0]["volume"], 30)
+
+    def test_exact_duplicate_with_same_positive_trade_id_is_counted_once(self):
+        tick = {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 55}
+        bars = aggregate_tsetmc_ticks([tick, dict(tick)], "2026-12-29", 5, True, 750)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0]["tradeCount"], 1)
+        self.assertEqual(bars[0]["volume"], 10)
+
+    def test_conflicting_positive_trade_id_keeps_both_rows_for_audit_block(self):
+        ticks = [
+            {"canceled": False, "hEven": 90000, "pTran": 100, "qTitTran": 10, "nTran": 55},
+            {"canceled": False, "hEven": 90000, "pTran": 101, "qTitTran": 20, "nTran": 55},
+        ]
+        bars = aggregate_tsetmc_ticks(ticks, "2026-12-29", 5, True, 750)
+        self.assertEqual(bars[0]["tradeCount"], 2)
+        self.assertEqual(bars[0]["volume"], 30)
+        audit = audit_ticks(ticks)
+        self.assertEqual(audit["conflicting_ids"], [55])
+        self.assertEqual(check_intraday_session_volume(bars, 30, audit), "unknown")
+
+
 class DailyCandleTests(unittest.TestCase):
     def test_real_daily_cadence_is_accepted(self):
         dates = iran_sessions(date(2026, 9, 1), 70)
