@@ -1108,6 +1108,13 @@ def main():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
                 cached_candles = payload.get("candles") or []
+                cache_is_valid_daily = (
+                    payload.get("dataVersion") == 2
+                    and payload.get("interval") == "daily"
+                    and payload.get("frequencyValidated") is True
+                )
+                if not cache_is_valid_daily:
+                    cached_candles = []
                 latest_cached_date = str(cached_candles[-1].get("time") or "") if cached_candles else ""
                 try:
                     cached_age_days = (
