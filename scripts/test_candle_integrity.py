@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
-from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks, check_intraday_session_volume
 
 
 def iran_sessions(start, count):
@@ -59,6 +59,35 @@ class RawTickAuditTests(unittest.TestCase):
         original = [dict(ticks[0])]
         audit_ticks(ticks)
         self.assertEqual(ticks, original)
+
+
+class IntradaySessionVolumeTests(unittest.TestCase):
+    def test_exact_volume_match(self):
+        bars = [
+            {"volume": 120, "partial": False},
+            {"volume": 80, "partial": False},
+            {"volume": 500, "partial": True},
+        ]
+        self.assertEqual(check_intraday_session_volume(bars, 200), "complete")
+
+    def test_volume_mismatch(self):
+        self.assertEqual(
+            check_intraday_session_volume([{"volume": 199, "partial": False}], 200),
+            "mismatch",
+        )
+
+    def test_missing_or_invalid_official_volume_is_unknown(self):
+        for value in (None, 0, -1, float("nan"), float("inf"), "bad"):
+            with self.subTest(value=value):
+                self.assertEqual(check_intraday_session_volume([], value), "unknown")
+
+    def test_invalid_bar_volume_is_unknown(self):
+        for value in (None, float("nan"), float("inf"), -1, "bad"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    check_intraday_session_volume([{"volume": value, "partial": False}], 100),
+                    "unknown",
+                )
 
 
 class IntradayCacheTests(unittest.TestCase):
