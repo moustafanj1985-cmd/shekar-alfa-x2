@@ -6,6 +6,7 @@ an interval=daily request. This collector now uses TSETMC's daily ChartData
 endpoint directly and rejects histories whose cadence is not genuinely daily.
 """
 import json
+import os
 import statistics
 import time
 import threading
@@ -22,10 +23,11 @@ from urllib3.util.retry import Retry
 MARKET_FILE = Path("data/market.json")
 CANDLE_DIR = Path("data/candles")
 STATUS_FILE = Path("data/candles-status.json")
+INSTRUMENT_MAP_FILE = Path("data/tsetmc-instrument-map.json")
 INDICES_FILE = Path("data/indices.json")
 BASE = "https://cdn.tsetmc.com/api"
-PAUSE_SECONDS = 0.12
-TIMEOUT = (8, 25)
+PAUSE_SECONDS = 0.05
+TIMEOUT = (4, 12)
 DATA_VERSION = 2
 
 HEADERS = {
@@ -53,7 +55,7 @@ SECTOR_INDEX_SLUGS = [
 
 def create_session():
     retry = Retry(
-        total=3, connect=3, read=2, backoff_factor=0.7,
+        total=1, connect=1, read=1, backoff_factor=0.4,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=("GET",), raise_on_status=False,
     )
@@ -113,24 +115,39 @@ def validate_daily_cadence(candles):
 
 
 def decode_tsetmc_daily(payload, market_date):
-    records = payload.get("closingPriceChartData") if isinstance(payload, dict) else None
+    """Decode daily OHLCV from either ChartData or the daily closing-price list."""
+    records = None
+    if isinstance(payload, dict):
+        for key in ("closingPriceChartData", "closingPriceDaily", "instrumentCalendar"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list) and candidate:
+                records = candidate
+                break
     if not isinstance(records, list) or not records:
-        raise RuntimeError("TSETMC ChartData پاسخ closingPriceChartData خالی داد")
+        raise RuntimeError("TSETMC پاسخ تاریخچه روزانه خالی یا با ساختار ناشناخته بود")
     candles = []
     for row in records:
-        day = parse_date(row.get("dEven") or row.get("date"))
+        if not isinstance(row, dict):
+            continue
+        day = parse_date(
+            row.get("dEven") or row.get("dEvenR") or row.get("date")
+            or row.get("devenrlc") or row.get("DEven")
+        )
         if not day:
             continue
-        op = number(row, "pFirst", "priceFirst", "open")
-        hi = number(row, "pMax", "priceMax", "high")
-        lo = number(row, "pMin", "priceMin", "low")
-        close = number(row, "pClosing", "closingPrice", "close", "pDrCotVal")
+        op = number(row, "pFirst", "priceFirst", "firstPrice", "firstprice", "open")
+        hi = number(row, "pMax", "priceMax", "maxValue", "highValue", "high")
+        lo = number(row, "pMin", "priceMin", "minValue", "lowValue", "low")
+        close = number(
+            row, "pClosing", "closingPrice", "closingprice", "close",
+            "pDrCotVal", "lastPrice",
+        )
         if None in (op, hi, lo, close):
             continue
         if lo > min(op, close) or hi < max(op, close) or lo > hi:
             continue
-        volume = number(row, "qTotTran5J", "tradeVolume", "volume")
-        value = number(row, "qTotCap", "tradeValue", "value")
+        volume = number(row, "qTotTran5J", "tradeVolume", "tradevolume", "volume")
+        value = number(row, "qTotCap", "tradeValue", "tradevalue", "value")
         candles.append({
             "time": day, "open": op, "high": hi, "low": lo, "close": close,
             "volume": volume, "value": value, "partial": False,
@@ -139,7 +156,7 @@ def decode_tsetmc_daily(payload, market_date):
     deduped = {c["time"]: c for c in candles}
     candles = list(deduped.values())
     if not candles:
-        raise RuntimeError("TSETMC ChartData هیچ کندل OHLC معتبر نداشت")
+        raise RuntimeError("TSETMC هیچ کندل OHLC معتبر نداشت")
 
     latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
     target = datetime.strptime(market_date, "%Y-%m-%d").date()
@@ -149,8 +166,6 @@ def decode_tsetmc_daily(payload, market_date):
     if age > 14:
         raise RuntimeError(f"آخرین کندل بیش از ۱۴ روز قدیمی است: {candles[-1]['time']}")
 
-    # During the live session, the current daily bar is incomplete and must
-    # never participate in completed-daily technical confirmations.
     try:
         from zoneinfo import ZoneInfo
         now = datetime.now(ZoneInfo("Asia/Tehran"))
@@ -165,22 +180,58 @@ def decode_tsetmc_daily(payload, market_date):
     return candles[-1300:], cadence
 
 
-def fetch_symbol_daily(session, symbol, isin, market_date):
+def resolve_ins_code(session, symbol, isin):
     search_url = BASE + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
     search = session.get(search_url, timeout=TIMEOUT)
     search.raise_for_status()
     matches = (search.json() or {}).get("instrumentSearch") or []
-    exact = [x for x in matches if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()]
+    exact = [
+        x for x in matches
+        if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()
+    ]
     if not exact:
-        exact = [x for x in matches if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()]
+        exact = [
+            x for x in matches
+            if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()
+        ]
     if not exact or not exact[0].get("insCode"):
         raise RuntimeError("تطبیق دقیق نماد/ISIN در TSETMC ناموفق بود")
-    ins_code = str(exact[0]["insCode"])
-    url = BASE + "/ClosingPrice/GetChartData/" + ins_code + "/D"
-    response = session.get(url, timeout=TIMEOUT)
-    response.raise_for_status()
-    candles, cadence = decode_tsetmc_daily(response.json(), market_date)
-    return ins_code, candles, cadence
+    return str(exact[0]["insCode"])
+
+
+def fetch_daily_payload(session, ins_code, market_date):
+    """Try the OHLC chart route, then the daily closing-price list route."""
+    errors = []
+    endpoints = (
+        ("ChartData", BASE + "/ClosingPrice/GetChartData/" + str(ins_code) + "/D"),
+        ("DailyList", BASE + "/ClosingPrice/GetClosingPriceDailyList/" + str(ins_code) + "/0"),
+    )
+    for label, url in endpoints:
+        try:
+            response = session.get(url, timeout=TIMEOUT)
+            response.raise_for_status()
+            candles, cadence = decode_tsetmc_daily(response.json(), market_date)
+            return candles, cadence, label
+        except Exception as exc:
+            errors.append(label + ": " + str(exc)[:160])
+    raise RuntimeError("هیچ مسیر تاریخچه روزانه OHLC معتبر نبود؛ " + " | ".join(errors))
+
+
+def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
+    ins_code = str(cached_ins_code or "").strip()
+    if not ins_code:
+        ins_code = resolve_ins_code(session, symbol, isin)
+    try:
+        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
+    except Exception as first_error:
+        if not cached_ins_code:
+            raise
+        refreshed_code = resolve_ins_code(session, symbol, isin)
+        if refreshed_code == ins_code:
+            raise first_error
+        ins_code = refreshed_code
+        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
+    return ins_code, candles[-1300:], cadence, provider
 
 
 def main():
