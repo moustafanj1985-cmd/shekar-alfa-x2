@@ -304,6 +304,7 @@ def main():
     same_market_day = previous_status.get("marketDate") == market_date
     success, failed, skipped, total = 0, [], 0, 0
     daily_bars_total, median_gaps = 0, []
+    provider_counts = {}
     pending = []
     worker_local = threading.local()
 
@@ -358,7 +359,7 @@ def main():
             )
             temp.replace(target)
             time.sleep(PAUSE_SECONDS)
-            return {"ok": True, "bars": len(candles),
+            return {"ok": True, "provider": provider, "bars": len(candles),
                     "medianGap": cadence.get("medianCalendarGapDays")}
         except Exception as exc:
             time.sleep(PAUSE_SECONDS)
@@ -376,6 +377,7 @@ def main():
             completed += 1
             if result["ok"]:
                 success += 1
+                provider_counts[result["provider"]] = provider_counts.get(result["provider"], 0) + 1
                 daily_bars_total += result["bars"]
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
@@ -423,7 +425,8 @@ def main():
         "frequencyValidation": "median gap <= 3.5 calendar days and >= 12 bars in latest 60 days",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC CDN GetChartData daily OHLCV",
+        "source": "parallel providers: BrsApi History.php + TSETMC CDN ChartData (first valid response)",
+        "providerCounts": provider_counts,
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith50PlusCandles": sum(
