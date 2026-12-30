@@ -876,6 +876,9 @@ def is_reusable_intraday_cache(cached):
     """Reuse only closed sessions whose trade history was actually received."""
     if not isinstance(cached, dict) or cached.get("closed") is not True:
         return False
+    # Legacy cache entries have no raw-row audit and must be fetched once again.
+    if not isinstance(cached.get("tickAudit"), dict):
+        return False
     try:
         if int(cached.get("tickCount") or 0) <= 0:
             return False
