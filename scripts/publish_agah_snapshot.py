@@ -736,7 +736,7 @@ def audit_ticks(ticks, sample_limit=3):
 
         if isinstance(raw_id, bool):
             invalid_id += 1
-        elif raw_id is None or raw_id == "" or raw_id == 0 or raw_id == "0":
+        elif raw_id is None or raw_id == "" or (isinstance(raw_id, int) and raw_id == 0) or raw_id == "0":
             trade_id = 0
         elif isinstance(raw_id, int):
             trade_id = raw_id
