@@ -66,6 +66,8 @@ def get_json(session, name, url, params=None):
     last_error = None
 
     for attempt in range(1, 4):
+        response = None
+        status = None
         try:
             response = session.get(
                 url, headers=HEADERS, params=params, timeout=(8, 20)
@@ -73,6 +75,8 @@ def get_json(session, name, url, params=None):
             status = getattr(response, "status_code", None)
             if status in transient_statuses:
                 raise RuntimeError(f"transient HTTP {status}")
+            if status is not None and status >= 400:
+                raise RuntimeError(f"non-retryable HTTP {status}")
             response.raise_for_status()
 
             body = getattr(response, "text", None)
@@ -84,12 +88,11 @@ def get_json(session, name, url, params=None):
         except Exception as exc:
             last_error = exc
             retryable = (
-                isinstance(exc, (ValueError, TimeoutError, ConnectionError))
-                or "transient HTTP" in str(exc)
-                or type(exc).__name__ in {
-                    "ConnectionError", "Timeout", "HTTPError", "CurlError",
-                    "JSONDecodeError",
-                }
+                status in transient_statuses
+                or (status is None and type(exc).__name__ in {
+                    "ConnectionError", "Timeout", "CurlError", "OSError",
+                })
+                or (status is not None and status < 400 and isinstance(exc, ValueError))
             )
             if attempt < 3 and retryable:
                 delay = (1, 2)[attempt - 1]
@@ -100,9 +103,8 @@ def get_json(session, name, url, params=None):
                 )
                 time.sleep(delay)
                 continue
-            status = getattr(locals().get("response"), "status_code", "unknown")
             print(
-                f"API_REQUEST_ERROR name={name} status={status} "
+                f"API_REQUEST_ERROR name={name} status={status or 'unknown'} "
                 f"error={type(exc).__name__}: {str(exc)[:240]}",
                 flush=True,
             )
