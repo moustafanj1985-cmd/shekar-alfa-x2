@@ -89,9 +89,7 @@ def get_json(session, name, url, params=None):
             last_error = exc
             retryable = (
                 status in transient_statuses
-                or (status is None and type(exc).__name__ in {
-                    "ConnectionError", "Timeout", "CurlError", "OSError",
-                })
+                or status is None
                 or (status is not None and status < 400 and isinstance(exc, ValueError))
             )
             if attempt < 3 and retryable:
@@ -1033,7 +1031,14 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     days_with_trades = 0
     diagnostics = []
     tick_audits = []
+    symbol_timeout = max(
+        10, min(180, int(os.environ.get("INTRADAY_SYMBOL_TIMEOUT_SECONDS", "45")))
+    )
+    symbol_deadline = time.monotonic() + symbol_timeout
     for date_text in dates:
+        if time.monotonic() >= symbol_deadline:
+            diagnostics.append("symbol deadline reached; remaining sessions marked unknown")
+            break
         cached = cached_sessions.get(date_text) if date_text != today_text else None
         if is_reusable_intraday_cache(cached):
             session_bars = cached["bars"]
@@ -1054,10 +1059,14 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
                 key: aggregate_tsetmc_ticks(ticks, date_text, minutes, session_closed, now_minute)
                 for key, minutes in (("45m", 45), ("15m", 15), ("5m", 5))
             }
-            cached_sessions[date_text] = {
-                "tickCount": tick_count, "bars": session_bars, "closed": session_closed,
-                "tickAudit": raw_tick_audit,
-            }
+            # Never replace a previously valid session cache with an empty
+            # or unusable response. Ambiguous IDs are retained with their audit
+            # so the volume gate can keep them unconfirmed.
+            if tick_count > 0 and any(session_bars.get(key) for key in session_bars):
+                cached_sessions[date_text] = {
+                    "tickCount": tick_count, "bars": session_bars, "closed": session_closed,
+                    "tickAudit": raw_tick_audit,
+                }
             time.sleep(0.08)
         session_closed = date_text < today_text or (
             date_text == today_text and now_minute >= 12 * 60 + 30
@@ -1076,6 +1085,18 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
             total_ticks += tick_count
         for key in all_bars:
             all_bars[key].extend(session_bars.get(key) or [])
+    for date_text in dates:
+        session_closed = date_text < today_text or (
+            date_text == today_text and now_minute >= 12 * 60 + 30
+        )
+        if session_closed and date_text not in session_status:
+            session_status[date_text] = "unknown"
+    for key in all_bars:
+        all_bars[key].sort(key=lambda b: str(b.get("time", "")))
+    if not total_ticks:
+        # Keep the last known-good cache untouched when the source returns no
+        # usable trade history for the entire symbol.
+        raise RuntimeError("برای جلسات انتخاب‌شده ریزمعامله دریافت نشد؛ " + " | ".join(diagnostics[-6:]))
     cached_sessions = {d: cached_sessions[d] for d in dates if d in cached_sessions}
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_temp = cache_path.with_suffix(".json.tmp")
@@ -1084,10 +1105,6 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
         "sessions": cached_sessions,
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     cache_temp.replace(cache_path)
-    for key in all_bars:
-        all_bars[key].sort(key=lambda b: str(b.get("time", "")))
-    if not total_ticks:
-        raise RuntimeError("برای جلسات انتخاب‌شده ریزمعامله دریافت نشد؛ " + " | ".join(diagnostics[-6:]))
     return {
         "dailyConfirmed": True,
         "status": (
