@@ -67,8 +67,12 @@ class IntradayCacheTests(unittest.TestCase):
         self.assertFalse(is_reusable_intraday_cache(cached))
 
     def test_nonempty_trade_history_can_be_reused(self):
-        cached = {"closed": True, "tickCount": 3, "bars": {"5m": [{"close": 100}], "15m": [], "45m": []}}
+        cached = {"closed": True, "tickCount": 3, "tickAudit": {"total": 3}, "bars": {"5m": [{"close": 100}], "15m": [], "45m": []}}
         self.assertTrue(is_reusable_intraday_cache(cached))
+
+    def test_legacy_cache_without_raw_audit_is_refetched(self):
+        cached = {"closed": True, "tickCount": 3, "bars": {"5m": [{"close": 100}]}}
+        self.assertFalse(is_reusable_intraday_cache(cached))
 
     def test_open_session_cache_is_not_reused(self):
         cached = {"closed": False, "tickCount": 3, "bars": {"5m": [{"close": 100}]}}
