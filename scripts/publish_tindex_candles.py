@@ -340,6 +340,10 @@ def main():
             if result["ok"]:
                 success += 1
                 daily_bars_total += result["bars"]
+                instrument_map[result["isin"]] = {
+                    "symbol": result["symbol"], "insCode": result["insCode"],
+                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                }
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
             else:
@@ -348,11 +352,22 @@ def main():
                     "error": result["error"],
                 })
             if completed % 25 == 0 or completed == len(pending):
+                INSTRUMENT_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+                temp_map = INSTRUMENT_MAP_FILE.with_suffix(".json.tmp")
+                temp_map.write_text(json.dumps({
+                    "dataVersion": 1,
+                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                    "instruments": instrument_map,
+                }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                temp_map.replace(INSTRUMENT_MAP_FILE)
+                elapsed = time.monotonic() - started_at
                 print(json.dumps({
                     "progress": completed, "pendingSymbols": len(pending),
                     "marketSymbols": len(market), "success": success,
                     "failed": len(failed), "dailyBars": daily_bars_total,
-                    "workers": max_workers,
+                    "workers": max_workers, "elapsedSeconds": round(elapsed, 1),
+                    "cachedInsCodes": sum(1 for value in instrument_map.values() if value.get("insCode")),
+                    "estimatedRemainingSeconds": round((elapsed / completed) * (len(pending) - completed), 1) if completed else None,
                 }, ensure_ascii=False))
 
     # Index history remains sequential and uses a dedicated session.
