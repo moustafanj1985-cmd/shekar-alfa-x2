@@ -31,12 +31,13 @@ jobs:
   publish:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       INTRADAY_ENABLED: "1"
       INTRADAY_MAX_SYMBOLS: "15"
       INTRADAY_HISTORY_SESSIONS: "20"
-      CACHE_VERSION: "v1"
+      CACHE_VERSION: "v2"
+      INTRADAY_SYMBOL_TIMEOUT_SECONDS: "45"
       MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
 
     steps:
