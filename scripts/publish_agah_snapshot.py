@@ -734,10 +734,10 @@ def audit_ticks(ticks, sample_limit=3):
         raw_id = tick.get("nTran")
         trade_id = None
 
-        if raw_id is None or raw_id == "" or raw_id == 0 or raw_id == "0":
-            trade_id = 0
-        elif isinstance(raw_id, bool):
+        if isinstance(raw_id, bool):
             invalid_id += 1
+        elif raw_id is None or raw_id == "" or raw_id == 0 or raw_id == "0":
+            trade_id = 0
         elif isinstance(raw_id, int):
             trade_id = raw_id
         elif isinstance(raw_id, str) and re.fullmatch(r"[+-]?\\d+", raw_id.strip()):
