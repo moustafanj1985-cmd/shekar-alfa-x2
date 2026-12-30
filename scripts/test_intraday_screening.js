@@ -42,10 +42,10 @@ assert(expressionEnd > expressionStart, 'intraday render predicate boundary miss
 const predicate = new Function('x','intradayState','isTechnicalDiscovery','hasTfPass','isIntradayIncompleteOrError',
   'return (' + source.slice(expressionStart, expressionEnd) + ');');
 
-const confirmed = { id:'PASS', technical:{discoveryPass:true}, intraday:{timeframes:{
+const confirmed = { id:'PASS', technical:{discoveryPass:true}, intraday:{intradayComplete:true,timeframes:{
   '45m':{available:true,pass:true}, '15m':{available:true,pass:true}
 }}};
-const rejected = { id:'NO', technical:{discoveryPass:true}, intraday:{timeframes:{
+const rejected = { id:'NO', technical:{discoveryPass:true}, intraday:{intradayComplete:true,timeframes:{
   '45m':{available:true,pass:true}, '15m':{available:true,pass:false}
 }}};
 const incomplete = { id:'ERR', technical:{discoveryPass:true}, intraday:{error:'network',timeframes:{
@@ -60,6 +60,13 @@ assert.strictEqual(predicate(incomplete,state,technical,hasTfPass,isIntradayInco
   'scenario 2: incomplete/error symbol must not display');
 assert.strictEqual(isIntradayIncompleteOrError(incomplete), true,
   'scenario 2: incomplete/error counter classifier must identify failure');
+const unverified = { id:'UNVERIFIED', technical:{discoveryPass:true}, intraday:{timeframes:{
+  '45m':{available:true,pass:true}, '15m':{available:true,pass:true}
+}}};
+assert.strictEqual(hasTfPass(unverified,'45m'), false,
+  'scenario 2b: timeframe pass without verified session volume must not count');
+assert.strictEqual(isIntradayIncompleteOrError(unverified), true,
+  'scenario 2b: missing intradayComplete must count as incomplete');
 
 const scopeFn = new Function('$','instruments','isTechnicalDiscovery','opportunityMetrics',
   extractFunction('getIntradayScanCandidates') + '; return getIntradayScanCandidates();');
