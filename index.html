@@ -666,11 +666,11 @@ function analyzeCandlePriceAction(bars,x,includeMarketSnapshot=false){
  const includeFlow=includeMarketSnapshot===true&&x&&typeof x==='object';
  const perCapitaBuy=includeFlow?Number(x.individualBuyPerCapita):NaN;
  const perCapitaSell=includeFlow?Number(x.individualSellPerCapita):NaN;
- const perCapitaDelta=includeFlow?Number(x.individualBuyMinusSellPerCapital):NaN;
+ const perCapitaDelta=includeFlow&&x.individualBuyMinusSellPerCapital!==null&&x.individualBuyMinusSellPerCapital!==undefined?Number(x.individualBuyMinusSellPerCapital):NaN;
  const perCapitaKnown=Number.isFinite(perCapitaBuy)&&perCapitaBuy>0&&Number.isFinite(perCapitaSell)&&perCapitaSell>0;
  const perCapitaRatio=perCapitaKnown?perCapitaBuy/perCapitaSell:null;
  const perCapitaDeltaKnown=Number.isFinite(perCapitaDelta);
- const power=includeFlow?Number(x.buyerPower):NaN,powerKnown=Number.isFinite(power);
+ const power=includeFlow&&x.buyerPower!==null&&x.buyerPower!==undefined?Number(x.buyerPower):NaN,powerKnown=Number.isFinite(power);
  const flowBias=perCapitaDeltaKnown?perCapitaDelta>0?'buy':perCapitaDelta<0?'sell':'flat':null;
  const volumePass=relativeVolume!==null&&relativeVolume>=1.5;
  const bullSignal=breakout||failedBreakdown||bullishEngulfing||demandAbsorption;
