@@ -24,7 +24,8 @@ jobs:
       - name: Test daily and intraday candle integrity
         run: python scripts/test_candle_integrity.py
       - name: Validate optional local watchlist if present
-        run: python -c "import json,pathlib; p=pathlib.Path('watchlist.json'); json.load(p.open(encoding='utf-8')) if p.exists() else {'symbols': []}"
+        run: |
+          python -c "import json,pathlib; p=pathlib.Path('watchlist.json'); json.load(p.open(encoding='utf-8')) if p.exists() else None"
       - name: Install Node
         uses: actions/setup-node@v4
         with:
