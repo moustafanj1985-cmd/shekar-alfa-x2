@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
-from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks, check_intraday_session_volume
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks, check_intraday_session_volume, get_json
 
 
 def iran_sessions(start, count):
@@ -59,6 +59,60 @@ class RawTickAuditTests(unittest.TestCase):
         original = [dict(ticks[0])]
         audit_ticks(ticks)
         self.assertEqual(ticks, original)
+
+
+class JsonRetryTests(unittest.TestCase):
+    class Response:
+        def __init__(self, status, payload=None, text="{}"):
+            self.status_code = status
+            self.payload = payload
+            self.text = text
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            if isinstance(self.payload, Exception):
+                raise self.payload
+            return self.payload
+
+    class Session:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def get(self, *args, **kwargs):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    def test_invalid_json_retries_then_returns_valid_data(self):
+        session = self.Session([
+            self.Response(200, ValueError("invalid json"), text="not-json"),
+            self.Response(200, {"isSuccess": True, "data": {"rows": [1]}}),
+        ])
+        from unittest.mock import patch
+        with patch("publish_agah_snapshot.time.sleep"):
+            result = get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(result, {"rows": [1]})
+        self.assertEqual(session.calls, 2)
+
+    def test_transient_http_retries_then_returns_valid_data(self):
+        session = self.Session([
+            self.Response(503, {"error": "busy"}),
+            self.Response(200, {"isSuccess": True, "data": [1, 2]}),
+        ])
+        from unittest.mock import patch
+        with patch("publish_agah_snapshot.time.sleep"):
+            result = get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(result, [1, 2])
+        self.assertEqual(session.calls, 2)
+
+    def test_permanent_http_error_is_not_retried(self):
+        session = self.Session([self.Response(404, {"error": "missing"})])
+        with self.assertRaises(RuntimeError):
+            get_json(session, "test", "https://example.invalid/data")
+        self.assertEqual(session.calls, 1)
 
 
 class IntradaySessionVolumeTests(unittest.TestCase):
