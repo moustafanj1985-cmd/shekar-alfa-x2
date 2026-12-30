@@ -798,6 +798,22 @@ def analyze_intraday_bars(all_bars, interval):
     }
 
 
+def is_reusable_intraday_cache(cached):
+    """Reuse only closed sessions whose trade history was actually received."""
+    if not isinstance(cached, dict) or cached.get("closed") is not True:
+        return False
+    try:
+        if int(cached.get("tickCount") or 0) <= 0:
+            return False
+    except (TypeError, ValueError):
+        return False
+    bars = cached.get("bars")
+    if not isinstance(bars, dict):
+        return False
+    return any(isinstance(bars.get(key), list) and bool(bars[key])
+               for key in ("5m", "15m", "45m"))
+
+
 def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sessions=20):
     from zoneinfo import ZoneInfo
 
@@ -823,7 +839,7 @@ def build_intraday_for_symbol(session, symbol, isin, daily_candles, history_sess
     diagnostics = []
     for date_text in dates:
         cached = cached_sessions.get(date_text) if date_text != today_text else None
-        if isinstance(cached, dict) and cached.get("closed") is True and isinstance(cached.get("bars"), dict):
+        if is_reusable_intraday_cache(cached):
             session_bars = cached["bars"]
             tick_count = int(cached.get("tickCount") or 0)
         else:
