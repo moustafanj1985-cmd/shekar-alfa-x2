@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from publish_tindex_candles import validate_daily_cadence, decode_tsetmc_daily
-from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache
+from publish_agah_snapshot import aggregate_tsetmc_ticks, analyze_intraday_bars, is_reusable_intraday_cache, audit_ticks
 
 
 def iran_sessions(start, count):
@@ -21,6 +21,44 @@ def iran_sessions(start, count):
             result.append(current)
         current += timedelta(days=1)
     return result
+
+
+
+class RawTickAuditTests(unittest.TestCase):
+    def test_audit_counts_duplicates_missing_invalid_and_conflicting_ids(self):
+        a = {"nTran": 1, "p": 10}
+        ticks = [a, dict(a), {"nTran": 1, "p": 11},
+                 {"p": 10}, {"p": 10}, {"nTran": "x"}]
+        self.assertEqual(audit_ticks(ticks), {
+            "total": 6,
+            "no_id": 2,
+            "invalid_id": 1,
+            "negative_id": 0,
+            "no_id_identical_extra": 1,
+            "exact_duplicates": 1,
+            "conflicting_ids": [1],
+            "conflict_samples": [{
+                "nTran": 1,
+                "rows": [{"nTran": 1, "p": 10}, {"nTran": 1, "p": 11}],
+            }],
+        })
+
+    def test_fractional_boolean_and_negative_ids_are_not_silently_normalized(self):
+        result = audit_ticks([
+            {"nTran": 12.7}, {"nTran": 12.0}, {"nTran": True},
+            {"nTran": False}, {"nTran": -4}, {"nTran": 12},
+        ])
+        self.assertEqual(result["total"], 6)
+        self.assertEqual(result["invalid_id"], 4)
+        self.assertEqual(result["negative_id"], 1)
+        self.assertEqual(result["no_id"], 0)
+        self.assertEqual(result["conflicting_ids"], [])
+
+    def test_audit_does_not_mutate_raw_rows(self):
+        ticks = [{"nTran": 7, "pTran": 100}]
+        original = [dict(ticks[0])]
+        audit_ticks(ticks)
+        self.assertEqual(ticks, original)
 
 
 class IntradayCacheTests(unittest.TestCase):
