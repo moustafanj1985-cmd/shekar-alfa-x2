@@ -740,7 +740,7 @@ def audit_ticks(ticks, sample_limit=3):
             trade_id = 0
         elif isinstance(raw_id, int):
             trade_id = raw_id
-        elif isinstance(raw_id, str) and re.fullmatch(r"[+-]?\\d+", raw_id.strip()):
+        elif isinstance(raw_id, str) and re.fullmatch(r"[+-]?\d+", raw_id.strip()):
             try:
                 trade_id = int(raw_id.strip())
             except ValueError:
