@@ -107,7 +107,8 @@ def validate_daily_cadence(candles):
             "uniqueDates": len(dates),
             "historyStartDate": dates[0].isoformat() if dates else None,
         }
-    gaps = [(b - a).days for a, b in zip(dates[-41:-1], dates[-40:]) if b > a]
+    recent_dates = dates[-41:]
+    gaps = [(b - a).days for a, b in zip(recent_dates, recent_dates[1:]) if b > a]
     median_gap = statistics.median(gaps) if gaps else None
     cutoff = dates[-1] - timedelta(days=60)
     recent_count = sum(1 for d in dates if d >= cutoff)
