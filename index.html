@@ -486,7 +486,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   const archivedSessionDates=new Set([...priorSessionDates,...inferredSessionDates]);
   const dates=targetDates.filter(d=>!archivedSessionDates.has(d));
   const allBars={'240m':[],'60m':[],'45m':[],'15m':[],'5m':[]};
-  for(const key of Object.keys(allBars))allBars[key].push(...(priorFrames[key]?.candles||[]).filter(c=>c&&!c.partial&&Number(c.close)>0));
+  for(const key of Object.keys(allBars))allBars[key]=mergeUniqueIntradayCandles([], (priorFrames[key]?.candles||[]).filter(c=>c&&!c.partial&&Number(c.close)>0));
   const routeDiagnostics=[];let totalTicks=0,daysWithTrades=0,source='TSETMC تاریخچه معاملات افزایشی';
   const newlyFetchedDates=[];
   const fetchRows=async(url,key)=>{
@@ -521,6 +521,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   for(const key of Object.keys(allBars))allBars[key].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   const hasPriorBars=Object.values(allBars).some(bars=>bars.length>0);
   if(!totalTicks&&!hasPriorBars)throw new Error('برای '+dates.length+' جلسه جدید ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
+  for(const key of Object.keys(allBars))allBars[key]=mergeUniqueIntradayCandles(priorFrames[key]?.candles||[],allBars[key]);
   const mergedSessionDates=[...new Set([...archivedSessionDates,...newlyFetchedDates])].sort();
   const data={dailyConfirmed:true,insCode,tickCount:Number(priorData?.tickCount||0)+totalTicks,daysRequested:targetDates.length,daysWithTrades:mergedSessionDates.length,historySessions,sessionDates:mergedSessionDates,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای افزایشی؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
    '240m':analyzeBrowserIntraday(allBars['240m'],'240m'),
@@ -590,6 +591,28 @@ function hasIntradaySessionCoverage(x,historySessions){
  const data=x?.intraday||{},frames=data.timeframes||{};
  const known=new Set([...(Array.isArray(data.sessionDates)?data.sessionDates:[]),...Object.values(frames).flatMap(frame=>(frame?.candles||[]).map(c=>String(c?.time||'').slice(0,10)))]);
  return target.every(d=>known.has(d));
+}
+function mergeUniqueIntradayCandles(existing,incoming){
+ const byKey=new Map();
+ const keyOf=c=>{
+  const time=String(c?.time||'').trim();
+  return time?time:null;
+ };
+ const quality=c=>{
+  let score=0;
+  if(c&&!c.partial)score+=100;
+  if(Number(c?.open)>0&&Number(c?.high)>0&&Number(c?.low)>0&&Number(c?.close)>0)score+=20;
+  if(Number(c?.volume)>=0)score+=5;
+  if(Number(c?.count)>=0)score+=2;
+  return score;
+ };
+ for(const candle of [...(Array.isArray(existing)?existing:[]),...(Array.isArray(incoming)?incoming:[])]){
+  const key=keyOf(candle);
+  if(!key)continue;
+  const old=byKey.get(key);
+  if(!old||quality(candle)>quality(old))byKey.set(key,candle);
+ }
+ return [...byKey.values()].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
 }
 function intradaySessionCandleCounts(x){
  const targetDate=String(x?.candles?.at(-1)?.time||'').slice(0,10);
