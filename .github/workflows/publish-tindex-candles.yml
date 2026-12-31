@@ -1,4 +1,4 @@
-name: Publish daily BrsApi OHLC cache
+name: Publish daily TSETMC OHLC cache
 on:
   workflow_dispatch:
   push:
@@ -33,7 +33,7 @@ jobs:
         env:
           DAILY_CANDLE_WORKERS: "4"
           BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
-          TSETMC_WORKER_URL: https://shekar-alfa-x2.moustafa-nj1985.workers.dev
+          TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
         run: python scripts/publish_tindex_candles.py
       - name: Commit candle cache
@@ -44,11 +44,11 @@ jobs:
           if git diff --cached --quiet; then
             echo "Candle cache unchanged."
           else
-            git commit -m "Update validated daily BrsApi OHLCV cache"
+            git commit -m "Update validated daily TSETMC OHLCV cache"
             for attempt in 1 2 3; do
               git pull --rebase origin main
               if git push origin main; then
-                echo "Daily OHLC cache published."
+                echo "Daily TSETMC OHLC cache published."
                 exit 0
               fi
               echo "Push attempt $attempt failed; retrying."
@@ -57,5 +57,3 @@ jobs:
             echo "Could not publish candle cache after 3 attempts."
             exit 1
           fi
-
-# Trigger a fresh post-fix validation and candle-cache publication.
