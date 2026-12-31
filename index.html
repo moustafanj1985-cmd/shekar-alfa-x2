@@ -337,7 +337,8 @@ function renderSelectedIntradayChart(x,tf){
  $('priceChart').innerHTML='<div class="muted">نمودار '+labels[tf]+' | '+bars.length+' کندل کامل | زرد: میانگین ۲۰ کندلی | آبی: میانگین ۵۰ کندلی | پایین: حجم معاملات</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:700px;background:#0d1726;border-radius:9px"><g stroke="#34445c" stroke-dasharray="3 5">'+[0,1,2,3,4].map(i=>'<line x1="'+p+'" x2="'+(W-p)+'" y1="'+(p+i*(H-2*p)/4)+'" y2="'+(p+i*(H-2*p)/4)+'"/>').join('')+'</g>'+candleShapes+maLine(20,'#ffd16c')+maLine(50,'#72b7ff')+volume+'</svg><div class="muted">آخرین کندل: '+esc(String(bars[bars.length-1].time||''))+' | پایانی: '+fmt(bars[bars.length-1].close)+' ریال | حجم: '+fmt(bars[bars.length-1].volume)+' | منبع: '+esc(x.intraday?.source||'TSETMC')+'</div>';
 }
 function validArchivedIntraday(data){
- if(!data||!data.timeframes||!['240m','60m','45m','15m','5m'].some(k=>Array.isArray(data.timeframes[k]?.candles)&&data.timeframes[k].candles.some(b=>b&&!b.partial&&['open','high','low','close'].every(q=>Number.isFinite(Number(b[q]))&&Number(b[q])>0))))return false;
+ if(!data||!data.timeframes||!['240m','60m','45m','15m','5m'].every(k=>Array.isArray(data.timeframes[k]?.candles)))return false;
+  if(!['240m','60m','45m','15m','5m'].some(k=>data.timeframes[k].candles.some(b=>b&&!b.partial&&['open','high','low','close'].every(q=>Number.isFinite(Number(b[q]))&&Number(b[q])>0))))return false;
  return true;
 }
 function readIntradayArchive(key){
