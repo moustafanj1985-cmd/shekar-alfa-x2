@@ -10,9 +10,9 @@ function normalizePersian(value) {
     .replace(/[ۀة]/g, "ه")
     .replace(/[أإٱ]/g, "ا")
     .replace(/ـ/g, "")
-    .replace(/[\\u064B-\\u065F\\u0670]/g, "")
-    .replace(/\\u200c/g, "")
-    .replace(/[\\u200e\\u200f\\u202a-\\u202e]/g, "")
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/\u200c/g, "")
+    .replace(/[\u200e\u200f\u202a-\u202e]/g, "")
     .replace(/\\s+/g, " ")
     .trim();
 }
