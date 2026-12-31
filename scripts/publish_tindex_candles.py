@@ -6,6 +6,7 @@ an interval=daily request. This collector now uses TSETMC's daily ChartData
 endpoint directly and rejects histories whose cadence is not genuinely daily.
 """
 import json
+import math
 import os
 import statistics
 import time
@@ -15,6 +16,7 @@ from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
+import jdatetime
 from curl_cffi import requests
 from candle_validation import validate_daily_cache_payload
 
@@ -23,10 +25,14 @@ CANDLE_DIR = Path("data/candles")
 STATUS_FILE = Path("data/candles-status.json")
 INSTRUMENT_MAP_FILE = Path("data/tsetmc-instrument-map.json")
 INDICES_FILE = Path("data/indices.json")
-BASE = "https://cdn.tsetmc.com/api"
-PAUSE_SECONDS = 0.05
+BASE = "https://Api.BrsApi.ir/Tsetmc"
+BRSAPI_PUBLIC_EXAMPLE_KEY = "FreeSV0E1LSgB9RDjuf0QorSLViX8pPG"
+BRSAPI_MIN_INTERVAL_SECONDS = 0.30
+_brsapi_rate_lock = threading.Lock()
+_brsapi_last_request = 0.0
+PAUSE_SECONDS = 0.30
 TIMEOUT = (4, 12)
-DATA_VERSION = 2
+DATA_VERSION = 3
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
@@ -226,58 +232,117 @@ def decode_tsetmc_daily(payload, market_date):
     return candles[-1300:], cadence
 
 
-def resolve_ins_code(session, symbol, isin):
-    search_url = BASE + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
-    search = request_with_retry(session, search_url)
-    search.raise_for_status()
-    matches = (search.json() or {}).get("instrumentSearch") or []
-    exact = [
-        x for x in matches
-        if str(x.get("cIsin") or "").strip().upper() == str(isin).strip().upper()
-    ]
-    if not exact:
-        exact = [
-            x for x in matches
-            if str(x.get("lVal18AFC") or "").strip() == str(symbol).strip()
-        ]
-    if not exact or not exact[0].get("insCode"):
-        raise RuntimeError("تطبیق دقیق نماد/ISIN در TSETMC ناموفق بود")
-    return str(exact[0]["insCode"])
+def jalali_to_iso(value):
+    """Convert BrsApi Jalali YYYY-MM-DD dates to Gregorian ISO dates."""
+    text = str(value or "").strip().replace("/", "-")
+    parts = text.split("-")
+    if len(parts) != 3:
+        raise ValueError("invalid BrsApi Jalali date")
+    year, month, day = (int(part) for part in parts)
+    return jdatetime.date(year, month, day).togregorian().isoformat()
 
 
-def fetch_daily_payload(session, ins_code, market_date):
-    """Try the OHLC chart route, then the daily closing-price list route."""
-    errors = []
-    endpoints = (
-        ("ChartData", BASE + "/ClosingPrice/GetChartData/" + str(ins_code) + "/D"),
-        ("DailyList", BASE + "/ClosingPrice/GetClosingPriceDailyList/" + str(ins_code) + "/0"),
-    )
-    for label, url in endpoints:
+def request_brsapi_candles(session, symbol, candle_type):
+    """Fetch one documented BrsApi daily-candlestick dataset with global pacing."""
+    global _brsapi_last_request
+    api_key = (os.environ.get("BRS_API_KEY") or "").strip() or BRSAPI_PUBLIC_EXAMPLE_KEY
+    with _brsapi_rate_lock:
+        wait = BRSAPI_MIN_INTERVAL_SECONDS - (time.monotonic() - _brsapi_last_request)
+        if wait > 0:
+            time.sleep(wait)
+        url = BASE + "/Candlestick.php"
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                response = session.get(
+                    url,
+                    params={"key": api_key, "type": str(candle_type), "l18": symbol},
+                    headers={"Accept": "application/json, text/plain, */*"},
+                    timeout=(10, 30),
+                )
+                _brsapi_last_request = time.monotonic()
+                if response.status_code in (408, 425, 429, 500, 502, 503, 504):
+                    raise RuntimeError("transient HTTP " + str(response.status_code))
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise RuntimeError("BrsApi candle response is not a JSON object")
+                return payload
+            except Exception as exc:
+                last_error = exc
+                _brsapi_last_request = time.monotonic()
+                if attempt < 3:
+                    time.sleep(1.5 * attempt)
+        status_code = getattr(getattr(last_error, "response", None), "status_code", None)
+        safe_detail = "HTTP {}".format(status_code) if status_code else type(last_error).__name__
+        raise RuntimeError(
+            "BrsApi Candlestick type={} failed after 3 attempts ({})".format(
+                candle_type, safe_detail
+            )
+        ) from last_error
+
+
+def decode_brsapi_daily(payload, symbol, candle_type, market_date):
+    """Decode and validate BrsApi's documented raw/adjusted daily candle schema."""
+    expected_key = "candle_daily" if int(candle_type) == 2 else "candle_daily_adjusted"
+    rows = payload.get(expected_key)
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("BrsApi response missing " + expected_key)
+    candles = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
         try:
-            response = request_with_retry(session, url)
-            response.raise_for_status()
-            candles, cadence = decode_tsetmc_daily(response.json(), market_date)
-            return candles, cadence, label
-        except Exception as exc:
-            errors.append(label + ": " + str(exc)[:160])
-    raise RuntimeError("هیچ مسیر تاریخچه روزانه OHLC معتبر نبود؛ " + " | ".join(errors))
+            day = jalali_to_iso(row.get("date"))
+            op = float(row.get("open"))
+            hi = float(row.get("high"))
+            lo = float(row.get("low"))
+            close = float(row.get("close"))
+            volume = float(row.get("volume") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(v) for v in (op, hi, lo, close, volume)):
+            continue
+        if min(op, hi, lo, close) <= 0 or volume < 0:
+            continue
+        if lo > min(op, close) or hi < max(op, close) or lo > hi:
+            continue
+        candles.append({
+            "time": day, "open": op, "high": hi, "low": lo,
+            "close": close, "volume": volume, "value": None, "partial": False,
+        })
+    candles.sort(key=lambda item: item["time"])
+    deduped = {item["time"]: item for item in candles}
+    candles = list(deduped.values())
+    if not candles:
+        raise RuntimeError("BrsApi returned no valid OHLC rows for " + symbol)
+    latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
+    target = datetime.strptime(market_date, "%Y-%m-%d").date()
+    age = (target - latest).days
+    if age < 0:
+        raise RuntimeError("BrsApi candle date is in the future")
+    if age > 14:
+        raise RuntimeError("BrsApi latest candle is older than 14 calendar days")
+    ok, reason, cadence = validate_daily_cadence(candles)
+    if not ok:
+        raise RuntimeError(reason + ": " + json.dumps(cadence, ensure_ascii=False))
+    return candles[-1300:], cadence
 
 
 def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
-    ins_code = str(cached_ins_code or "").strip()
-    if not ins_code:
-        ins_code = resolve_ins_code(session, symbol, isin)
+    """Fetch raw and adjusted daily candles from BrsApi Candlestick."""
+    raw_payload = request_brsapi_candles(session, symbol, 2)
+    raw_candles, cadence = decode_brsapi_daily(raw_payload, symbol, 2, market_date)
+    adjusted_candles = []
+    adjusted_error = None
     try:
-        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
-    except Exception as first_error:
-        if not cached_ins_code:
-            raise
-        refreshed_code = resolve_ins_code(session, symbol, isin)
-        if refreshed_code == ins_code:
-            raise first_error
-        ins_code = refreshed_code
-        candles, cadence, provider = fetch_daily_payload(session, ins_code, market_date)
-    return ins_code, candles[-1300:], cadence, provider
+        adjusted_payload = request_brsapi_candles(session, symbol, 3)
+        adjusted_candles, _ = decode_brsapi_daily(
+            adjusted_payload, symbol, 3, market_date
+        )
+    except Exception as exc:
+        adjusted_error = "{}".format(type(exc).__name__)
+    return "", raw_candles[-1300:], cadence, "BrsApi-Candlestick-type-2", adjusted_candles[-1300:], adjusted_error
 
 
 def _valid_daily_file(path, isin, market_date, min_count=3):
@@ -363,7 +428,7 @@ def main():
         if not hasattr(worker_local, "session"):
             worker_local.session = create_session()
         try:
-            ins_code, candles, cadence, provider = fetch_symbol_daily(
+            ins_code, candles, cadence, provider, adjusted_candles, adjusted_error = fetch_symbol_daily(
                 worker_local.session, symbol, isin, market_date, cached_ins_code
             )
             record = {
@@ -371,7 +436,11 @@ def main():
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "TSETMC CDN ClosingPrice/" + provider,
+                "source": "BrsApi Candlestick type=2",
+                "adjustedSource": "BrsApi Candlestick type=3" if adjusted_candles else None,
+                "adjustedCandleCount": len(adjusted_candles),
+                "adjustedCandles": adjusted_candles,
+                "adjustedError": adjusted_error,
                 "interval": "daily", "historyRange": "all-available",
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -447,7 +516,7 @@ def main():
                     "marketSymbols": len(market), "success": success,
                     "failed": len(failed), "dailyBars": daily_bars_total,
                     "workers": max_workers, "elapsedSeconds": round(elapsed, 1),
-                    "cachedInsCodes": sum(1 for value in instrument_map.values() if value.get("insCode")),
+                    "cachedInsCodes": 0,
                     "estimatedRemainingSeconds": round((elapsed / completed) * (len(pending) - completed), 1) if completed else None,
                 }, ensure_ascii=False))
 
@@ -492,7 +561,7 @@ def main():
         "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC CDN ChartData with ClosingPriceDailyList fallback",
+        "source": "BrsApi Candlestick type=2 raw daily; type=3 adjusted daily",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith3PlusValidDailyCandles": sum(
@@ -531,7 +600,7 @@ def main():
         "skippedCount": skipped, "failed": failed[:100],
         "averageMedianCalendarGapDays": round(statistics.mean(median_gaps), 2) if median_gaps else None,
         "totalDailyBars": daily_bars_total,
-        "instrumentMapCount": len(instrument_map),
+        "instrumentMapCount": 0,
         "workers": max_workers,
         "elapsedSeconds": round(time.monotonic() - started_at, 1),
     }
