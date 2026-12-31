@@ -33,4 +33,5 @@ jobs:
         timeout-minutes: 5
         env:
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
+          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
         run: python scripts/test_single_candle.py
