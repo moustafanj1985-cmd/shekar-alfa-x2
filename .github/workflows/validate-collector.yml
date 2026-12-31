@@ -40,8 +40,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Validate inline JavaScript
+      - name: Validate frontend, collector, service worker, and Worker JavaScript
         run: |
+          node --check mobile-collector.js
+          node --check sw.js
+          node --check cloudflare/tsetmc-proxy.js
           python scripts/check_frontend_syntax.py
           node --check /tmp/shekar-alfa-x2-inline.js
       - name: Build allowlisted Cloudflare Pages bundle
@@ -51,3 +54,5 @@ jobs:
           test -s dist/data/market.json
           test -s dist/data/candles-status.json
           test -s dist/watchlist-details.js
+          test -s dist/mobile-collector.js
+          test -s dist/sw.js

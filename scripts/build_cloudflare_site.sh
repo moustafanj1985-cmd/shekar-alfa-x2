@@ -14,7 +14,7 @@ test -d "$ROOT/data/candles"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/data/candles"
-cp "$ROOT/index.html" "$ROOT/watchlist-details.js" "$OUT/"
+cp "$ROOT/index.html" "$ROOT/watchlist-details.js" "$ROOT/mobile-collector.js" "$ROOT/sw.js" "$OUT/"
 cp "$ROOT/data/market.json" "$ROOT/data/candles-status.json" "$OUT/data/"
 if [ -s "$ROOT/data/source-status.json" ]; then
   cp "$ROOT/data/source-status.json" "$OUT/data/"

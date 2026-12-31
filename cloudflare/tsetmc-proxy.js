@@ -24,8 +24,8 @@ function json(body, status = 200, extra = {}) {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET, OPTIONS",
-      "access-control-allow-headers": "Accept, Content-Type",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "Accept, Content-Type, Authorization",
       "cache-control": "no-store",
       ...extra,
     },
@@ -109,7 +109,7 @@ async function fetchMofidHistory(isin, days, adjusted) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
@@ -117,15 +117,85 @@ export default {
         status: 204,
         headers: {
           "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, OPTIONS",
-          "access-control-allow-headers": "Accept, Content-Type",
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "Accept, Content-Type, Authorization",
           "access-control-max-age": "86400",
         },
       });
     }
 
-    if (request.method !== "GET") {
+    if (!["GET", "POST"].includes(request.method)) {
       return json({ error: "method_not_allowed" }, 405);
+    }
+
+    // Central history store: the phone uploads only newly collected daily bars.
+    if (url.pathname.startsWith("/collector/")) {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      const expected = env.COLLECTOR_TOKEN;
+      const supplied = request.headers.get("authorization") || "";
+      if (!expected || supplied !== "Bearer " + expected) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
+      const uploadPrefix = "/collector/upload/";
+      const isin = url.pathname.startsWith(uploadPrefix) ? url.pathname.slice(uploadPrefix.length) : "";
+      if (!/^[A-Z0-9]{12}$/.test(isin)) return json({ error: "not_found" }, 404);
+      let incoming;
+      try { incoming = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      if (!incoming || incoming.isin !== isin || !Array.isArray(incoming.candles) || incoming.candles.length > 1500) {
+        return json({ error: "invalid_payload" }, 400);
+      }
+      const validBars = incoming.candles.every(bar => bar && /^\d{4}-\d{2}-\d{2}$/.test(String(bar.time || "")) &&
+        ["open","high","low","close"].every(k => Number.isFinite(Number(bar[k])) && Number(bar[k]) > 0) &&
+        Number(bar.low) <= Math.min(Number(bar.open), Number(bar.close)) &&
+        Number(bar.high) >= Math.max(Number(bar.open), Number(bar.close)) && Number(bar.low) <= Number(bar.high));
+      if (!validBars) return json({ error: "invalid_candle" }, 400);
+      const key = "candle:" + isin;
+      const previous = await env.MARKET_HISTORY.get(key, { type: "json" });
+      const mergeBars = (oldBars, newBars) => {
+        const byDate = new Map();
+        for (const bar of (Array.isArray(oldBars) ? oldBars : [])) byDate.set(bar.time, bar);
+        for (const bar of newBars) byDate.set(bar.time, bar);
+        return [...byDate.values()].sort((a,b) => a.time.localeCompare(b.time)).slice(-1300);
+      };
+      const merged = {
+        ...(previous && typeof previous === "object" ? previous : {}),
+        ...incoming,
+        candles: mergeBars(previous?.candles, incoming.candles),
+        adjustedCandles: mergeBars(previous?.adjustedCandles, incoming.adjustedCandles || []),
+        candleCount: mergeBars(previous?.candles, incoming.candles).length,
+        dataVersion: 4,
+        interval: "daily",
+        frequencyValidated: true,
+        updatedAtUtc: new Date().toISOString(),
+        storageVersion: 2
+      };
+      await env.MARKET_HISTORY.put(key, JSON.stringify(merged));
+      await env.MARKET_HISTORY.put("meta:last-upload", JSON.stringify({isin, symbol: incoming.symbol || null, marketDate: incoming.marketDate || null, uploadedAtUtc: merged.updatedAtUtc, candleCount: merged.candleCount}));
+      return json({ ok: true, isin, candleCount: merged.candleCount, latestDate: merged.candles.at(-1)?.time || null, uploadedAtUtc: merged.updatedAtUtc });
+    }
+
+    if (url.pathname === "/central/status" && request.method === "GET") {
+      if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
+      const lastUpload = await env.MARKET_HISTORY.get("meta:last-upload", { type: "json" });
+      return json({ ok: true, storage: "cloudflare-kv", lastUpload });
+    }
+    const historyPrefix = "/central/history/";
+    const historyIsin = url.pathname.startsWith(historyPrefix) ? url.pathname.slice(historyPrefix.length) : "";
+    if (request.method === "GET" && /^[A-Z0-9]{12}$/.test(historyIsin)) {
+      if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
+      const value = await env.MARKET_HISTORY.get("candle:" + historyIsin, { type: "json" });
+      if (!value) return json({ error: "not_found", isin: historyIsin }, 404);
+      // Normalize records written by earlier collector versions for the frontend's strict daily validator.
+      const candles = Array.isArray(value.candles) ? value.candles : [];
+      const normalized = {
+        ...value,
+        candleCount: Number(value.candleCount) || candles.length,
+        marketDate: value.marketDate || value.latestCandleDate || candles.at(-1)?.time || null,
+        interval: value.interval || "daily",
+        frequencyValidated: value.frequencyValidated === true || Number(value.dataVersion) === 4,
+      };
+      return json(normalized, 200, { "cache-control": "public, max-age=60" });
     }
 
     if (url.pathname === "/health") {

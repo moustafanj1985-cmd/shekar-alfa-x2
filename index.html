@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.tsetmc.com https://raw.githubusercontent.com; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.tsetmc.com https://raw.githubusercontent.com https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev; form-action 'self'; frame-src 'none'">
 <title>شکار سرخطی X2</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101827;color:#edf3fb;font:14px Tahoma,Arial;line-height:1.8;padding:12px}main{max-width:1100px;margin:auto}h1{font-size:22px}.card{background:#19263a;border:1px solid #34445c;border-radius:13px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,input,select{font:inherit;border-radius:8px;padding:10px;border:1px solid #43536b}input,select{background:#0d1726;color:white;min-width:0}#query{display:none!important}#industryFilter,#symbolFilter{flex:1 1 30%;min-width:0}#globalSymbolSearch{flex:1 1 100%;min-width:0}button{background:#2677b9;color:white;border:0;font-weight:bold;cursor:pointer}#chartTimeframeControls{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:4px 1px 8px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none}#chartTimeframeControls::-webkit-scrollbar{display:none}#chartTimeframeControls button{flex:0 0 auto;min-width:54px;background:#26374b;border:1px solid #52647a;border-radius:8px 8px 5px 5px;padding:7px 13px;scroll-snap-align:center;white-space:nowrap}#chartTimeframeControls button.active{background:#2677b9;border-color:#64b5f6;box-shadow:inset 0 -3px 0 #9bd2ff,0 0 0 1px #64b5f6}.history-strip{display:flex;align-items:center;gap:6px;margin-top:3px}.history-strip button{width:38px;min-width:38px;padding:4px;font-size:19px;line-height:1}.history-strip small{display:none}button:disabled{opacity:.5}.muted,small{color:#aabbd0}.notice{background:#42391f;padding:10px;border-radius:8px;font-size:12px}.ok{color:#55dda8}.bad{color:#ff8997}.warn{color:#ffd16c}.stat{background:#0d1726;border-radius:9px;padding:10px;flex:1;min-width:120px}.stat b{display:block;font-size:18px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:1250px;font-size:12px}td,th{text-align:right;padding:9px;border-bottom:1px solid #34445c;white-space:nowrap}.search{flex:1;min-width:180px}@media(max-width:600px){body{padding:8px}.card{padding:11px}}
@@ -61,8 +61,8 @@ button{white-space:normal}
 <div class="row"><button id="alarmToggle" type="button" class="secondary">🔕 هشدار مرورگر: خاموش</button><button id="monitorToggle" type="button">▶️ پایش هوشمند: خاموش</button></div><div class="muted" id="monitorStatus">پایش هوشمند فقط در اجرای محلی collector.py فعال می‌شود.</div>
 </section>
 <section class="card" data-x2-view="refresh">
-<div class="row"><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div><div class="notice" id="collectorProgress" style="margin-top:9px">وضعیت دریافت محلی: در انتظار اتصال به collector.py</div>
-<p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از بورس‌ویو مفید، بر اساس شناسه یکتای نماد (ISIN)، دریافت و از نظر تناوب و تازگی اعتبارسنجی می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. به‌روزرسانی خودکار برنامه‌ریزی‌شده است و تیک‌به‌تیک نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
+<div class="row"><button id="connect">بازخوانی فایل منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div><div class="notice" id="collectorProgress" style="margin-top:9px">وضعیت دریافت محلی: در انتظار اتصال به collector.py</div>
+<p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از بورس‌ویو مفید، بر اساس شناسه یکتای نماد (ISIN)، دریافت و از نظر تناوب و تازگی اعتبارسنجی می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. دکمه «بازخوانی فایل منتشرشده» فقط نسخه فعلی فایل بازار را دوباره می‌خواند و اجرای دریافت تازه روی سرور را آغاز نمی‌کند. دریافت خودکار سرور طبق زمان‌بندی انجام می‌شود. دریافت مستقیم تاریخچه کندلی نماد انتخابی از گوشی، در بخش پایین همین صفحه و با دکمه «شروع دریافت» انجام می‌شود؛ این کار جایگزین دریافت کل تابلوی بازار نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
 </section>
 <section class="card" id="watchlistCard" data-x2-view="watchlist">
 <h3>⭐ دیده‌بان شخصی</h3>
@@ -272,11 +272,18 @@ function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
  }
  return bars;
 }
-function analyzeBrowserIntraday(allBars,interval){
+function analyzeBrowserIntraday(allBars,interval,lastDailyDate,currentDate){
  const bars=(allBars||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0);
  const minimum=interval==='45m'?4:interval==='15m'?9:5;
- if(bars.length<minimum)return {available:false,pass:false,candleCount:bars.length,reason:'کندل کامل کافی برای '+interval+' دریافت نشد؛ موجود: '+bars.length};
- const closes=bars.map(b=>Number(b.close)),last=bars[bars.length-1],prev=bars[bars.length-2];
+ const last=bars.at(-1)||null,prev=bars.at(-2)||null;
+ const lastSessionDate=last?String(last.time||'').slice(0,10):null;
+ const freshForLastSession=Boolean(lastSessionDate&&lastDailyDate&&lastSessionDate===lastDailyDate);
+ const hasCurrentSessionData=Boolean(lastSessionDate&&currentDate&&lastSessionDate===currentDate);
+ const freshnessStatus=!last?'no-data':hasCurrentSessionData?'current-session':freshForLastSession?'last-daily-session':'older-than-last-daily-session';
+ const base={available:bars.length>0,pass:false,candleCount:bars.length,lastTime:last?.time||null,lastSessionDate,lastClose:last?Number(last.close):null,freshForLastSession,hasCurrentSessionData,freshnessStatus,candles:allBars||[]};
+ if(!last)return {...base,reason:'هیچ کندل کامل معتبری دریافت نشد.'};
+ if(bars.length<minimum)return {...base,reason:'آخرین کندل معتبر حفظ شد، اما برای سیگنال '+interval+' حداقل '+minimum+' کندل لازم است؛ موجود: '+bars.length};
+ const closes=bars.map(b=>Number(b.close));
  const period=interval==='15m'?9:5,average=closes.slice(-period).reduce((a,b)=>a+b,0)/period;
  const bullish=Number(last.close)>Number(last.open);
  let passed=false,reason='';
@@ -291,7 +298,7 @@ function analyzeBrowserIntraday(allBars,interval){
   passed=bullish&&(breakout||(closes.at(-1)>average&&closes.at(-1)>closes.at(-2)));
   reason=passed?'تریگر ۵ دقیقه‌ای فعال است':'تریگر ورود ۵ دقیقه‌ای فعال نشده';
  }
- return {available:true,pass:passed,candleCount:bars.length,lastTime:last.time,lastClose:closes.at(-1),smaShort:average,bullishCandle:bullish,reason,candles:allBars};
+ return {...base,pass:passed,smaShort:average,bullishCandle:bullish,reason};
 }
 function renderIntradayReadout(x){
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
@@ -300,7 +307,8 @@ function renderIntradayReadout(x){
  const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد':'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
  const frameStatus=labels.map(([key,label])=>{
   const v=frames[key],state=!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
-  return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(v?.reason||'')+'</small></span>';
+  const freshness=!v||!v.available?'':v.hasCurrentSessionData?'داده جلسه جاری':v.freshForLastSession?'آخرین داده جلسه روزانه ('+String(v.lastSessionDate||'')+')':'قدیمی‌تر از آخرین کندل روزانه ('+String(v.lastSessionDate||'')+')';
+  return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(freshness)+'</small><small>'+esc(v?.reason||'')+'</small></span>';
  }).join('');
  const behavior=labels.map(([key,label])=>{
   const v=frames[key],bars=(v?.candles||[]).filter(b=>!b.partial);
@@ -386,16 +394,16 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   }
   for(const key of Object.keys(allBars))allBars[key].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   if(!totalTicks)throw new Error('برای '+dates.length+' جلسه گذشته ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
-  const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
-   '45m':analyzeBrowserIntraday(allBars['45m'],'45m'),
-   '15m':analyzeBrowserIntraday(allBars['15m'],'15m'),
-   '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
+  const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,lastDailyDate:dailyDate,currentDate:tehranDate,sessionStatus:'آخرین کندل معتبر حفظ می‌شود؛ تازگی داده مستقل از وجود کندل سنجیده می‌شود',intradayComplete:true,timeframes:{
+   '45m':analyzeBrowserIntraday(allBars['45m'],'45m',dailyDate,tehranDate),
+   '15m':analyzeBrowserIntraday(allBars['15m'],'15m',dailyDate,tehranDate),
+   '5m':analyzeBrowserIntraday(allBars['5m'],'5m',dailyDate,tehranDate)
   }};
   intradayCache[cacheKey]={data,savedAt:Date.now()};
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
-  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
+  x.intraday={dailyConfirmed:true,historySessions,intradayComplete:false,error:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0,lastTime:null,lastSessionDate:null,freshForLastSession:false,hasCurrentSessionData:false,freshnessStatus:'no-data',candles:[]}]))};
   intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
  }
  delete intradayLoading[cacheKey];
@@ -525,6 +533,14 @@ function render(){const q=$('query').value.trim().toLowerCase(),f=$('filter').va
  let searched=instruments.filter(x=>f==='intraday'||((!industry||x.industryKey===industry)&&(x.name.toLowerCase().includes(q)||String(x.company||'').toLowerCase().includes(q)||String(x.id||'').toLowerCase().includes(q))));
  if(selected&&f!=='intraday')searched=searched.filter(x=>x.id===selected);let list=searched.slice();if(f==='volume')list=list.filter(x=>x.suspicious!==null&&x.suspicious>=1.5);if(f==='value')list=list.filter(x=>x.value!==null&&x.avgValue!==null&&x.value>x.avgValue);if(f==='technical')list=list.filter(isTechnicalDiscovery);if(f==='early')list=list.filter(isEarlyTechnicalWatch);if(f==='technicalStrict')list=list.filter(x=>x.technical?.available&&x.technical.technicalScreenPass);if(f==='reversal')list=list.filter(isReversalOpportunity);if(f==='pullbackReady')list=list.filter(x=>x.technical?.pullbackStatus==='ready');if(f==='pullbackWatch')list=list.filter(x=>x.technical?.pullbackStatus==='watch');if(f==='pullbackInvalid')list=list.filter(x=>x.technical?.pullbackStatus==='invalid');if(f==='strict')list=list.filter(x=>x.technical?.available&&x.technical.finalPass&&isX2Candidate(x));if(f==='buyReady')list=list.filter(x=>x.technical?.available&&x.technical.finalPass);if(f==='intraday')list=list.filter(x=>intradayState.passedBothIds.has(String(x.id||''))&&isTechnicalDiscovery(x)&&hasTfPass(x,'45m')&&hasTfPass(x,'15m')&&!isIntradayIncompleteOrError(x));if(f==='intradayAll')list=list.filter(x=>x.intraday?.timeframes);if(f==='watchlist')list=list.filter(x=>window.__x2WatchlistSymbols&&window.__x2WatchlistSymbols.has(tickerKey(x.name)));if(f==='watch')list=list.filter(isX2PreCandidate);if(f==='specialPe')list=list.filter(isX2SpecialWatch);if(['technical','early','technicalStrict','reversal','pullbackReady','pullbackWatch','pullbackInvalid','intraday','intradayAll','buyReady','strict','watch','specialPe'].includes(f))list.sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);else list.sort((a,b)=>(b.value||0)-(a.value||0));if(f==='buyReady')list=list.slice(0,10);const shown=f==='buyReady'?list:list.slice().sort((a,b)=>Number(!!(window.__x2WatchlistSymbols&&window.__x2WatchlistSymbols.has(tickerKey(b.name))))-Number(!!(window.__x2WatchlistSymbols&&window.__x2WatchlistSymbols.has(tickerKey(a.name)))));$('rows').innerHTML=shown.map(x=>{const d=pct(x),plan=entryPlan(x);return '<tr data-symbol="'+esc(x.id)+'" style="cursor:pointer" title="برای بازکردن پرونده اختصاصی کلیک کن"><td>'+esc(x.name)+(x.company?'<br><small>'+esc(x.company)+'</small>':'')+'</td><td>'+fmt(x.price)+'</td><td>'+fmt(x.close)+'</td><td class="'+(d>0?'ok':d<0?'bad':'')+'">'+(d===null?'—':d.toFixed(2).replace('.',',')+'٪')+'</td><td>'+fmt(x.volume)+'</td><td>'+fmt(x.value)+'</td><td>'+fmt(x.pe)+'</td><td class="'+(x.netFlow>0?'ok':x.netFlow<0?'bad':'')+'">'+fmt(x.netFlow)+'</td><td>'+fmt(x.buyerPower)+'</td><td>'+(x.confirmDays>0?fmt(x.confirmDays)+' / 3':'غیرفعال')+'</td><td>'+fmt(x.technical?.rsi14)+'</td><td>'+(x.technical?.macdState==='positive_rising'?'مثبت و صعودی':x.technical?.macdState==='positive'?'مثبت':x.technical?.macdState==='negative_improving'?'منفی ولی رو به بهبود':x.technical?.macdState==='negative_falling'?'منفی و نزولی':x.technical?.available?'نامشخص':'—')+'</td><td>'+(x.technical?.pullbackStatus==='ready'?'<span class=ok>پولبک آماده بررسی</span><br>':x.technical?.pullbackStatus==='watch'?'<span class=warn>پولبک زیر نظر</span><br>':x.technical?.pullbackStatus==='invalid'?'<span class=bad>کف ساختاری شکسته</span><br>':'')+(x.technical?.available?(x.technical.finalPass?'<span class=ok>امتیاز '+fmt(x.technical.score)+'/100 · تأیید نهایی</span>':x.technical.entryTrigger&&x.technical.technicalScreenPass?'<span class=warn>تریگر دارد؛ روند هفتگی/بازار/صنعت/کندل/وضعیت نماد تأیید نیست</span>':x.technical.technicalScreenPass?'<span class=warn>امتیاز '+fmt(x.technical.score)+'/100 · فقط غربال</span>':(!x.technical.candleFresh||!x.technical.tradable?'<span class=muted>کندل قدیمی/نماد غیرمجاز</span>':'<span class=bad>امتیاز '+fmt(x.technical.score)+'/100 · رد</span><br><small title="'+esc(technicalRejectReasons(x).join('؛ '))+'">علت: '+esc(technicalRejectReasons(x).join('؛ '))+'</small>')):'<span class=muted>داده ناکافی</span>')+'</td><td>'+((f==='buyReady'||plan.low)?'<b>'+esc(plan.status)+'</b><br>'+(plan.low?fmt(plan.low)+' تا '+fmt(plan.high)+'<br><small>حدضرر: '+fmt(plan.stop)+'</small>': '<small>'+esc(plan.reason||'—')+'</small>'):'—')+'</td><td><b>'+fmt(opportunityMetrics(x).score)+'/100</b><br><small>'+esc(opportunityLabel(x))+' · پوشش '+fmt(opportunityMetrics(x).coverage)+'٪</small></td><td>'+esc(x.status)+'</td></tr>'}).join('')||emptyReportMessage(f);$('scanIntraday').disabled=intradayScanRunning;$('total').textContent=fmt(instruments.length);$('shownCount').textContent=fmt(list.length);const candidateCount=list.filter(isX2PreCandidate).length;$('candidates').textContent=fmt(candidateCount);const discoveryCount=instruments.filter(isTechnicalDiscovery).length;const strictCount=instruments.filter(x=>x.technical?.technicalScreenPass).length;const x2PreCount=instruments.filter(isX2PreCandidate).length;const x2Count=instruments.filter(isX2Candidate).length;const specialPeCount=instruments.filter(isX2SpecialWatch).length;const finalX2Count=instruments.filter(x=>isX2Candidate(x)&&x.technical?.finalPass).length;if($('engineSummary'))$('engineSummary').textContent='کشف فرصت تکنیکال: '+fmt(discoveryCount)+' | تأیید سخت‌گیرانه: '+fmt(strictCount)+' | پیش‌نامزد بنیادی X2: '+fmt(x2PreCount)+' | تأیید ۲ از ۳ روز: '+fmt(x2Count)+' | P/E ویژه ۱۲–۱۵: '+fmt(specialPeCount)+' | تأیید نهایی X2: '+fmt(finalX2Count)+' | فرصت برگشتی: '+fmt(instruments.filter(isReversalOpportunity).length)+' | پولبک آماده: '+fmt(instruments.filter(x=>x.technical?.pullbackStatus==='ready').length)+' | پولبک زیر نظر: '+fmt(instruments.filter(x=>x.technical?.pullbackStatus==='watch').length)+' | شکست کف پولبک: '+fmt(instruments.filter(x=>x.technical?.pullbackStatus==='invalid').length)+' | تأیید ۴۵ و ۱۵ دقیقه: '+fmt(instruments.filter(x=>isTechnicalDiscovery(x)&&x.intraday?.timeframes?.['45m']?.pass&&x.intraday?.timeframes?.['15m']?.pass).length);const candidateButton=$('showCandidates');if(candidateButton){candidateButton.textContent='نمایش '+fmt(instruments.filter(isX2PreCandidate).length)+' پیش‌نامزد X2';candidateButton.disabled=false}const info=$('filterInfo');if(info){info.textContent=f==='volume'?'معیار حجم: حداقل ۱.۵ برابر میانگین ۳۰روزه (فیلد نسبت حجم آگاه). تعداد منطبق: '+fmt(list.length):f==='value'?'معیار ارزش: ارزش معاملات امروز بیشتر از میانگین ۳۰روزه. فقط نمادهایی شمرده می‌شوند که میانگین ۳۰روزه‌شان دریافت شده باشد؛ تعداد منطبق: '+fmt(list.length):f==='watchlist'?'فقط نمادهای دیده‌بان شخصی؛ این نمادها در دریافت تاریخچه کندلی اولویت دارند. تعداد منطبق: '+fmt(list.length):f==='watch'?'پیش‌نامزدهای بنیادی X2؛ شرط تأیید ۲ از ۳ روز در موتور تأیید نهایی جداگانه اعمال می‌شود. تعداد منطبق: '+fmt(list.length):f==='specialPe'?'بررسی ویژه نمادهای با P/E بین ۱۲ تا ۱۵ و پایین‌تر از میانگین صنعت؛ این گروه در X2 اصلی ادغام نمی‌شود. تعداد منطبق: '+fmt(list.length):f==='technical'?'موتور کشف فرصت: حداقل ۵۰ کندل معتبر از آخرین جلسه بسته‌شده (حداکثر ۴ روز تقویمی فاصله)، نماد مجاز، امتیاز حداقل ۶۰ و دست‌کم یکی از نشانه‌های روند، مومنتوم یا روند هفتگی. این فهرست از غربال سخت‌گیرانه گسترده‌تر است. تعداد منطبق: '+fmt(list.length):f==='early'?'پیش‌فرصت‌ها: امتیاز حداقل ۴۵، کندل تازه و مجاز، به‌علاوه حداقل یکی از نشانه‌های روند، مومنتوم یا روند هفتگی؛ برای رصد زودهنگام و نه ورود. تعداد منطبق: '+fmt(list.length):f==='technicalStrict'?'فقط technicalScreenPass=true؛ امتیاز حداقل ۷۰ همراه شروط سخت‌گیرانه روند، MACD، RSI، ADX، کندل تازه و نماد مجاز. تعداد منطبق: '+fmt(list.length):f==='reversal'?'فرصت برگشتی: کندل صعودی قوی، RSI در محدوده بازیابی، حجم نسبی و نشانه مومنتوم؛ برای بررسی است نه سیگنال قطعی. تعداد منطبق: '+fmt(list.length):f==='pullbackReady'?'پولبک آماده بررسی: ساختار صعودی ۱۵ کندلی، اصلاح ۲ تا ۸ درصدی، برگشت قیمت، ورود پول حقیقی، قدرت خریدار حداقل ۱.۵ و نقدشوندگی تأیید شده‌اند. این فقط آماده بررسی است؛ پیش از ورود، ۴۵ و ۱۵ دقیقه را تأیید کن و از ۵ دقیقه برای زمان‌بندی استفاده کن. تعداد منطبق: '+fmt(list.length):f==='pullbackWatch'?'پولبک زیر نظر: ساختار اصلاحی معتبر وجود دارد اما برگشت، جریان پول، قدرت خریدار یا نقدشوندگی هنوز کامل تأیید نشده است. تعداد منطبق: '+fmt(list.length):f==='pullbackInvalid'?'شکست کف ساختاری: روند میانی قبلاً صعودی بوده اما کف ساختاری قدیمی شکسته شده است. تعداد منطبق: '+fmt(list.length):f==='strict'?'فقط نمادهایی نمایش داده می‌شوند که هم پیش‌نامزد بنیادی X2 باشند و هم finalPass=true داشته باشند: امتیاز حداقل ۷۵، تریگر ورود، روند هفتگی، بازار و صنعت مساعد، کندل تازه و نماد مجاز. تعداد منطبق: '+fmt(list.length):f==='buyReady'?'فهرست تأیید روزانه: امتیاز تکنیکال حداقل ۷۵، روند و تریگر ورود معتبر، روند هفتگی صعودی، تأیید بازار و صنعت، کندل روز جاری و نماد مجاز؛ مستقل از شروط بنیادی X2. این فهرست به‌تنهایی مجوز ورود نیست؛ محدوده ورود فقط پس از تأیید کامل داده درون‌روزی و تطبیق حجم نمایش داده می‌شود. تعداد منطبق: '+fmt(list.length):f==='intraday'?'غربال چندتایم‌فریمی در محدوده انتخاب‌شده؛ '+intradayReportSummary(intradayState.lastReport||{totalMarket:instruments.length,technicalOpportunities:0,intradayChecked:intradayState.checkedIds.size,passed45m:intradayState.passed45Ids.size,passed15m:intradayState.passed15Ids.size,passedBoth:intradayState.passedBothIds.size,incompleteOrError:intradayState.incompleteOrErrorIds.size},list.length):'همه نمادهای منطبق با جست‌وجو و انتخاب نماد. تعداد: '+fmt(list.length)}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function tehranMarketSession(){
+ try{
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tehran',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  const minutes=Number(parts.hour)*60+Number(parts.minute);
+  const tradingDay=['Sat','Sun','Mon','Tue','Wed'].includes(parts.weekday);
+  return {known:true,open:tradingDay&&minutes>=540&&minutes<750,weekday:parts.weekday,minutes};
+ }catch(_){return {known:false,open:null};}
+}
 async function load(){
  if(intradayState.running)return;
  const b=$('connect');b.disabled=true;
@@ -572,10 +588,14 @@ async function load(){
   const successAge=Math.max(0,Math.floor((Date.now()-lastSuccess.getTime())/60000));
   const attemptAt=sourceStatus?.lastAttemptAtUtc?new Date(sourceStatus.lastAttemptAtUtc):null;
   $('updated').textContent='آخرین دریافت موفق: '+lastSuccess.toLocaleString('fa-IR')+' | '+fmt(successAge)+' دقیقه قبل'+(attemptAt?' | آخرین تلاش: '+attemptAt.toLocaleString('fa-IR'):'');
-  if(successAge>10){
+  const session=tehranMarketSession();
+  if(session.known&&!session.open){
+   $('connection').textContent='بازار طبق برنامه هفتگی/ساعت معاملاتی تهران اکنون بسته است؛ آخرین داده معتبر مربوط به '+(sourceStatus?.lastSuccessMarketDate||data.marketDate||'آخرین جلسه ثبت‌شده')+' است'+(successAge>0?' و '+fmt(successAge)+' دقیقه از دریافت موفق گذشته':'')+(sourceStatus?.status==='failed'?'؛ آخرین تلاش دریافت ناموفق بوده است'+(sourceStatus.error?' | '+sourceStatus.error:''):'');
+   $('connection').className='warn';
+  }else if(successAge>10){
    $('connection').textContent=sourceStatus?.status==='failed'
-    ?'داده قدیمی نمایش داده شد؛ آخرین تلاش دریافت ناموفق بوده است'+(sourceStatus.error?' | '+sourceStatus.error:'')
-    :'داده نمایش داده شد؛ آخرین دریافت موفق بیش از ۱۰ دقیقه تأخیر دارد';
+    ?'بازار در بازه معاملاتی است اما داده قدیمی است؛ آخرین تلاش دریافت ناموفق بوده است'+(sourceStatus.error?' | '+sourceStatus.error:'')
+    :'بازار در بازه معاملاتی است اما آخرین دریافت موفق بیش از ۱۰ دقیقه تأخیر دارد';
    $('connection').className='warn';
   }else if(sourceStatus?.status==='failed'){
    $('connection').textContent='آخرین دریافت موفق تازه است؛ اما آخرین تلاش منبع ناموفق بوده است';
@@ -802,14 +822,10 @@ async function drawSelectedChart(){
  if(!candleCacheLoaded[x.id]&&(!x.candles||x.candles.length<20)){
   $('priceChart').innerHTML='<p class="muted">در حال دریافت تاریخچه کندلی '+esc(x.name)+'…</p>';
   try{
-   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   const payload=await response.json();
-   const checked=validateDailyCandlePayload(payload,x.id);
-   if(!checked.ok)throw new Error(checked.reason);
-   candleCache[x.id]=checked.candles;
-   candleCacheLoaded[x.id]=true;
-   x.candles=candleCache[x.id];x.candleSource=payload.source||'TSETMC';x.candleUpdatedAt=payload.fetchedAtUtc||'';
+   let payload=null,checked=null;
+   if(window.X2CandleStore){try{const local=await window.X2CandleStore.get(x.id);if(local&&Array.isArray(local.candles)&&local.candles.length>=20){const v=validateDailyCandlePayload({isin:x.id,marketDate:local.marketDate||local.latestDate,candles:local.candles,candleCount:local.candleCount||local.candles.length,dataVersion:local.dataVersion||4,interval:local.interval||'daily',frequencyValidated:local.frequencyValidated===true},x.id);if(v.ok){checked=v;payload={source:'حافظه پایدار گوشی',fetchedAtUtc:local.updatedAtUtc};}}}catch(_){}}
+   if(!checked){try{const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);payload=await response.json();checked=validateDailyCandlePayload(payload,x.id);if(!checked.ok)throw new Error(checked.reason);}catch(staticError){const response=await fetch('https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev/central/history/'+encodeURIComponent(x.id),{cache:'no-store'});if(!response.ok)throw staticError;payload=await response.json();checked=validateDailyCandlePayload(payload,x.id);if(!checked.ok)throw new Error(checked.reason);if(window.X2CandleStore)await window.X2CandleStore.merge(x.id,x.name,checked.candles,'Cloudflare');}}
+   candleCache[x.id]=checked.candles;candleCacheLoaded[x.id]=true;x.candles=candleCache[x.id];x.candleSource=payload.source||'TSETMC';x.candleUpdatedAt=payload.fetchedAtUtc||payload.updatedAtUtc||'';
   }catch(error){
    if(requestId!==chartRequestId)return;
    $('priceChart').innerHTML='<p class="warn">تاریخچه این نماد هنوز در مخزن کندل‌ها منتشر نشده است: '+esc(error.message)+'</p>';
@@ -1167,5 +1183,11 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  activate('opportunities');
 })();
 </script>
+<script src="./mobile-collector.js?v=20261231-2" defer></script>
 <script src="./watchlist-details.js?v=20261229-3" defer></script>
+<script>
+if('serviceWorker' in navigator){
+ window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=20261231-3').catch(error=>console.warn('Offline cache unavailable:',error)));
+}
+</script>
 </body></html>
