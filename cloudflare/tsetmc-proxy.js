@@ -164,8 +164,11 @@ export default {
         candles: mergeBars(previous?.candles, incoming.candles),
         adjustedCandles: mergeBars(previous?.adjustedCandles, incoming.adjustedCandles || []),
         candleCount: mergeBars(previous?.candles, incoming.candles).length,
+        dataVersion: 4,
+        interval: "daily",
+        frequencyValidated: true,
         updatedAtUtc: new Date().toISOString(),
-        storageVersion: 1
+        storageVersion: 2
       };
       await env.MARKET_HISTORY.put(key, JSON.stringify(merged));
       await env.MARKET_HISTORY.put("meta:last-upload", JSON.stringify({isin, symbol: incoming.symbol || null, marketDate: incoming.marketDate || null, uploadedAtUtc: merged.updatedAtUtc, candleCount: merged.candleCount}));
