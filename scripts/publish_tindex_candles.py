@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish validated raw and adjusted daily OHLCV history from BrsApi Candlestick."""
+"""Publish validated raw and adjusted daily OHLCV history from the Cloudflare market-data Worker."""
 import json
 import math
 import os
@@ -56,11 +56,11 @@ SECTOR_INDEX_SLUGS = [
 
 
 def create_session():
-    """Use a browser-impersonating TLS client for TSETMC's CDN."""
+    """Use a browser-impersonating TLS client for upstream and Worker requests."""
     session = requests.Session(impersonate="chrome")
     session.headers.update(HEADERS)
     # A Cloudflare Worker is an HTTP API gateway, not an HTTP CONNECT proxy.
-    # Route only the two supported TSETMC endpoints through its explicit paths.
+    # Daily OHLC history is fetched through /history/{ISIN}; legacy TSETMC paths remain explicit.
     worker_url = os.environ.get("TSETMC_WORKER_URL", "").strip()
     if worker_url:
         from urllib.parse import urlsplit
