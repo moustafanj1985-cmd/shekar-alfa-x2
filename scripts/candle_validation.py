@@ -9,7 +9,7 @@ def validate_daily_cache_payload(
     """Return (valid, reason) after checking metadata, chronology, OHLC and cadence."""
     if not isinstance(payload, dict):
         return False, "cache payload is not an object"
-    if payload.get("dataVersion") != 2 or payload.get("interval") != "daily":
+    if payload.get("dataVersion") != 3 or payload.get("interval") != "daily":
         return False, "cache version or interval mismatch"
     if payload.get("frequencyValidated") is not True:
         return False, "daily frequency was not validated"
