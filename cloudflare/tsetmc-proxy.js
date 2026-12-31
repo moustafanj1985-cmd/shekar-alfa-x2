@@ -145,7 +145,7 @@ export default {
       if (!incoming || incoming.isin !== isin || !Array.isArray(incoming.candles) || incoming.candles.length > 1500) {
         return json({ error: "invalid_payload" }, 400);
       }
-      const validBars = incoming.candles.every(bar => bar && /^\\d{4}-\\d{2}-\\d{2}$/.test(String(bar.time || "")) &&
+      const validBars = incoming.candles.every(bar => bar && /^\d{4}-\d{2}-\d{2}$/.test(String(bar.time || "")) &&
         ["open","high","low","close"].every(k => Number.isFinite(Number(bar[k])) && Number(bar[k]) > 0) &&
         Number(bar.low) <= Math.min(Number(bar.open), Number(bar.close)) &&
         Number(bar.high) >= Math.max(Number(bar.open), Number(bar.close)) && Number(bar.low) <= Number(bar.high));
