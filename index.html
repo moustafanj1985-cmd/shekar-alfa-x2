@@ -427,7 +427,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const archiveKey=x.id+'_h'+historySessions;
  const incrementalKey=x.id+'_incremental';
- const legacyKeys=[cacheKey,incrementalKey,archiveKey,x.id+'_h30',x.id+'_h20',x.id+'_h5',x.id+'_h1'];
+ const legacyKeys=[incrementalKey,cacheKey,archiveKey,x.id+'_h30',x.id+'_h20',x.id+'_h5',x.id+'_h1'];
  let archived=null;
  for(const key of [...new Set(legacyKeys)]){archived=await readIntradayArchive(key);if(archived)break;}
  if(archived&&validArchivedIntraday(archived.data)){
@@ -438,7 +438,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  const backendFrames=x.intraday?.timeframes;
  const backendDate=String(x.intraday?.sessionDate||'').slice(0,10);
  if(!force&&x.intraday?.dailyConfirmed===true&&backendDate===dailyDate&&
-    Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&
+    Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&hasIntradaySessionCoverage(x,historySessions)&&
     backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k])){
   if(validArchivedIntraday(x.intraday)){
    const saved={data:x.intraday,savedAt:Date.now()};
@@ -584,6 +584,13 @@ function getIntradayScanCandidates(){
  return instruments.filter(x=>isTechnicalDiscovery(x))
   .sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);
 }
+function hasIntradaySessionCoverage(x,historySessions){
+ const target=[...new Set((x?.candles||[]).map(c=>String(c?.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-Math.max(1,Math.min(30,Number(historySessions)||1)));
+ if(!target.length)return false;
+ const data=x?.intraday||{},frames=data.timeframes||{};
+ const known=new Set([...(Array.isArray(data.sessionDates)?data.sessionDates:[]),...Object.values(frames).flatMap(frame=>(frame?.candles||[]).map(c=>String(c?.time||'').slice(0,10)))]);
+ return target.every(d=>known.has(d));
+}
 async function ensureIntradayForScan(x,historySessions=5){
  if(!x.candles||x.candles.length<20){
   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
@@ -601,7 +608,7 @@ async function ensureIntradayForScan(x,historySessions=5){
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const backendFrames=x.intraday?.timeframes;
  if(!(x.intraday?.dailyConfirmed===true&&String(x.intraday?.sessionDate||'').slice(0,10)===dailyDate&&
-      Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&
+      Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&hasIntradaySessionCoverage(x,historySessions)&&
       backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k]))){
   await loadIntradayForSelected(x,-1,true,false,historySessions);
  }
