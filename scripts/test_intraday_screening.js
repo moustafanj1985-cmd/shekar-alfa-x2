@@ -90,10 +90,11 @@ assert(renderFunction.includes("f==='intraday'||((!industry||x.industryKey===ind
        renderFunction.includes("selected&&f!=='intraday'"),
   'scenario 4: intraday results must display full-market passes regardless of UI filters');
 const scanFunction = extractFunction('ensureIntradayForScan');
-assert(scanFunction.includes('const historySessions=20') &&
+assert(scanFunction.includes('historySessions=5') &&
        scanFunction.includes('x.intraday?.dailyConfirmed===true') &&
-       scanFunction.includes('loadIntradayForSelected(x,-1,true,false,historySessions)'),
-  'scenario 5: intraday scan must reuse fresh server candles before browser fallback');
+       scanFunction.includes('loadIntradayForSelected(x,-1,true,false,historySessions)') &&
+       scanFunction.includes('Number(historySessions)||5'),
+  'scenario 5: intraday scan must reuse fresh server candles and support staged history depth');
 assert(source.includes('backendDate===dailyDate') &&
        source.includes("backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k])"),
   'scenario 6: server intraday data must match the selected symbol daily candle date');
