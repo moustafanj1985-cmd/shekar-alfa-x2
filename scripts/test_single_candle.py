@@ -33,7 +33,7 @@ if not market_date:
     raise SystemExit("marketDate missing from data/market.json")
 
 session = create_session()
-ins_code, candles, cadence, provider, adjusted_candles, adjusted_error = fetch_symbol_daily(
+_ins_code, candles, cadence, provider, adjusted_candles, adjusted_error = fetch_symbol_daily(
     session, "سیسکو", isin, market_date
 )
 if len(candles) < 3 or len(adjusted_candles) < 3:
@@ -42,7 +42,6 @@ print(json.dumps({
     "test": "single-symbol-read-only",
     "symbol": "سیسکو",
     "isin": isin,
-    "provider": provider,
     "marketDate": market_date,
     "provider": provider,
     "rawCandleCount": len(candles),
