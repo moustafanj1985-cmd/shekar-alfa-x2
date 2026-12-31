@@ -18,13 +18,15 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Compile Python files
-        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_candle_integrity.py
+        run: python -m py_compile collector.py scripts/publish_agah_snapshot.py scripts/publish_tindex_candles.py scripts/test_candle_integrity.py scripts/test_mofid_candles.py scripts/test_single_candle.py
       - name: Test local privacy and request protections
         run: python scripts/test_security.py
       - name: Test BrsApi AllSymbols adapter
         run: python scripts/test_brsapi_adapter.py
-      - name: Test BrsApi raw and adjusted daily candle adapter
+      - name: Test BrsApi raw and adjusted daily candle adapter (legacy parser)
         run: python scripts/test_brsapi_candles.py
+      - name: Test Mofid raw and adjusted daily OHLC adapter
+        run: python scripts/test_mofid_candles.py
       - name: Test daily and intraday candle integrity
         run: python scripts/test_candle_integrity.py
       - name: Test intraday screening and entry gating
