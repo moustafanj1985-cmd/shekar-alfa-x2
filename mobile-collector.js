@@ -33,7 +33,7 @@
   select.innerHTML='<option value="">انتخاب نماد برای آزمایش</option>'+sorted.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.symbol)+' — '+esc(x.company||'')+'</option>').join('');
   if(previous)select.value=previous;
   else {
-   const preferred=sorted.find(x=>x.symbol==='فزر')||sorted[0];
+   const preferred=sorted.find(x=>x.symbol==='سیسکو')||sorted[0];
    if(preferred)select.value=preferred.id;
   }
  }
