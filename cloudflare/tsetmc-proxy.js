@@ -137,9 +137,9 @@ export default {
         return json({ error: "unauthorized" }, 401);
       }
       if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
-      const match = url.pathname.match(/^\/collector\/upload\/([A-Z0-9]{12})$/);
-      if (!match) return json({ error: "not_found" }, 404);
-      const isin = match[1];
+      const uploadPrefix = "/collector/upload/";
+      const isin = url.pathname.startsWith(uploadPrefix) ? url.pathname.slice(uploadPrefix.length) : "";
+      if (!/^[A-Z0-9]{12}$/.test(isin)) return json({ error: "not_found" }, 404);
       let incoming;
       try { incoming = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       if (!incoming || incoming.isin !== isin || !Array.isArray(incoming.candles) || incoming.candles.length > 1500) {
@@ -177,11 +177,12 @@ export default {
       const lastUpload = await env.MARKET_HISTORY.get("meta:last-upload", { type: "json" });
       return json({ ok: true, storage: "cloudflare-kv", lastUpload });
     }
-    const centralHistory = url.pathname.match(/^\/central\/history\/([A-Z0-9]{12})$/);
-    if (centralHistory && request.method === "GET") {
+    const historyPrefix = "/central/history/";
+    const historyIsin = url.pathname.startsWith(historyPrefix) ? url.pathname.slice(historyPrefix.length) : "";
+    if (request.method === "GET" && /^[A-Z0-9]{12}$/.test(historyIsin)) {
       if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
-      const value = await env.MARKET_HISTORY.get("candle:" + centralHistory[1], { type: "json" });
-      return value ? json(value, 200, { "cache-control": "public, max-age=60" }) : json({ error: "not_found", isin: centralHistory[1] }, 404);
+      const value = await env.MARKET_HISTORY.get("candle:" + historyIsin, { type: "json" });
+      return value ? json(value, 200, { "cache-control": "public, max-age=60" }) : json({ error: "not_found", isin: historyIsin }, 404);
     }
 
     if (url.pathname === "/health") {
