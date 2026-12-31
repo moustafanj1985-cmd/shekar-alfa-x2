@@ -97,7 +97,7 @@ button{white-space:normal}
 <button type="button" data-timeframe="15m" aria-label="۱۵ دقیقه">۱۵د</button>
 <button type="button" data-timeframe="5m" aria-label="۵ دقیقه">۵د</button>
 </div>
-<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">سطح ۱: آخرین جلسه کل بازار</button><button type="button" id="archiveDeepIntraday">سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی</button><span id="archiveAllStatus" class="muted" aria-live="polite">سطح ۱ برای همه نمادها؛ سطح ۲ با غربال نامزدها و ۵ جلسه؛ سطح ۳ فقط برای تأییدهای جدی.</span></div>
+<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">سطح ۱: آخرین جلسه کل بازار</button><button type="button" id="archiveMidIntraday">سطح ۲: پنج جلسه نامزدها</button><button type="button" id="archiveDeepIntraday">سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی</button><span id="archiveAllStatus" class="muted" aria-live="polite">سطح ۱: آخرین جلسه همه نمادها؛ سطح ۲: پنج جلسه نامزدهای اولیه بر پایه داده روزانه/تابلو؛ سطح ۳: بیست جلسه نامزدهای تأییدشده درون‌روزی.</span></div>
 <div class="history-strip" id="chartHistoryControls">
 <button type="button" id="chartLatest" aria-label="رفتن به آخرین کندل‌ها" title="آخرین کندل‌ها">↻</button>
 <small id="chartHistoryStatus" class="muted" aria-live="polite"></small>
@@ -617,6 +617,31 @@ async function archiveIntradayWholeMarket(){
   status.textContent+=(done===queue.length?' | سطح ۱ تمام شد.':' | اجرای سطح ۱ متوقف شد.')+' داده‌های دریافت‌شده در IndexedDB همین مرورگر ذخیره می‌شوند.';
  }
 }
+async function archiveIntradayMidCandidates(){
+ const button=$('archiveMidIntraday'),status=$('archiveAllStatus');
+ if(fullMarketArchiveRunning){fullMarketArchiveStop=true;status.textContent='درخواست توقف ثبت شد؛ نماد جاری تکمیل می‌شود…';return;}
+ if(!instruments.length){status.textContent='ابتدا داده بازار را دریافت کن.';return;}
+ // Stage 2 uses only observable daily-market evidence; it does not pretend to be an intraday confirmation.
+ const queue=instruments.filter(x=>isX2PreCandidate(x)||isTechnicalDiscovery(x))
+  .sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);
+ if(!queue.length){status.textContent='از داده روزانه و تابلو نامزد واجد شرایطی برای تکمیل پنج جلسه پیدا نشد.';return;}
+ fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف آرشیو سطح ۲';
+ let done=0,ok=0,failed=0;
+ status.textContent='سطح ۲: دریافت/تکمیل پنج جلسه واقعی برای '+queue.length+' نامزد اولیه؛ صفحه را باز نگه دار.';
+ try{
+  for(const x of queue){
+   if(fullMarketArchiveStop)break;
+   try{await ensureIntradayForScan(x,5);ok++;}
+   catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   done++;
+   status.textContent='سطح ۲ نامزدها: '+done+' از '+queue.length+' | تکمیل‌شده: '+ok+' | خطا/بدون داده: '+failed+(fullMarketArchiveStop?' | توقف در حال انجام':'');
+   await new Promise(resolve=>setTimeout(resolve,done%4===0?800:350));
+  }
+ }finally{
+  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='سطح ۲: پنج جلسه نامزدها';
+  status.textContent+=(done===queue.length?' | سطح ۲ تمام شد.':' | اجرای سطح ۲ متوقف شد.')+' هر نماد پس از دریافت در آرشیو محلی مرورگر ذخیره می‌شود.';
+ }
+}
 async function archiveIntradayDeepCandidates(){
  const button=$('archiveDeepIntraday'),status=$('archiveAllStatus');
  if(fullMarketArchiveRunning){fullMarketArchiveStop=true;status.textContent='درخواست توقف ثبت شد؛ نماد جاری تکمیل می‌شود…';return;}
@@ -1073,7 +1098,7 @@ async function drawSelectedChart(){
  renderIntradayReadout(x);
 
 }
-$('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);$('archiveDeepIntraday').addEventListener('click',archiveIntradayDeepCandidates);
+$('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);$('archiveMidIntraday').addEventListener('click',archiveIntradayMidCandidates);$('archiveDeepIntraday').addEventListener('click',archiveIntradayDeepCandidates);
 $('showCandidates').addEventListener('click',async()=>{if(intradayState.lockFilter)return;if(!instruments.length){$('filterInfo').textContent='داده بازار بارگذاری نشده؛ تلاش مجدد برای دریافت…';await load();if(!instruments.length){$('filterInfo').textContent='دریافت ناموفق بود: '+$('diagnostic').textContent;return;}}$('query').value='';$('industryFilter').value='';$('symbolFilter').innerHTML='<option value="">۲) ابتدا صنعت را انتخاب کن</option>';$('symbolFilter').disabled=true;$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
