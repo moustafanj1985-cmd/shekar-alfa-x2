@@ -89,7 +89,7 @@
    if(checkpoint&&bars.length&&bars[0].time>checkpoint){say('بازه اخیر کافی نبود؛ دریافت کامل تاریخچه…');payload=await fetchJson('https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/'+encodeURIComponent(insCode)+'/0',signal);bars=decodeBars(payload,isin);}
    if(!bars.length)throw new Error('پاسخ TSETMC کندل روزانه معتبر نداشت.');
    say('۳/۵ — ذخیره '+bars.length+' کندل در حافظه پایدار گوشی…');await localMerge(isin,symbol.symbol,bars,'TSETMC');
-   const backupBars=centralLatest?bars.filter(b=>b.time>=centralLatest):bars;
+   const localAfter=await localGet(isin);const backupBars=centralLatest?bars.filter(b=>b.time>=centralLatest):(localAfter?.candles||bars);
    if(!backupBars.length){say('۵/۵ — گوشی به‌روز شد؛ نسخه مرکزی همگام است. آخرین کندل '+bars.at(-1).time,'ok');stop();return;}
    say('۴/۵ — ارسال '+backupBars.length+' کندل به Cloudflare…');const upload=await fetch(WORKER+'/collector/upload/'+encodeURIComponent(isin),{method:'POST',signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({isin,symbol:symbol.symbol,marketDate:backupBars.at(-1).time,source:'TSETMC GetClosingPriceDailyList',dataVersion:4,interval:'daily',frequencyValidated:true,candles:backupBars})});const result=await upload.json().catch(()=>({}));
    if(!upload.ok||!result.ok)throw new Error('ذخیره مرکزی ناموفق: '+(result.error||upload.status));say('۵/۵ — موفق؛ '+symbol.symbol+' روی گوشی ذخیره و با Cloudflare همگام شد. آخرین تاریخ '+result.latestDate+'؛ کل '+result.candleCount+' کندل.','ok');stop();
