@@ -324,26 +324,54 @@ def decode_brsapi_daily(payload, symbol, candle_type, market_date):
     return candles[-1300:], cadence
 
 
-def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
-    """Fetch raw and adjusted daily candles from BrsApi Candlestick."""
-    raw_payload = request_brsapi_candles(session, symbol, 2)
-    raw_candles, cadence = decode_brsapi_daily(raw_payload, symbol, 2, market_date)
-    adjusted_candles = []
-    adjusted_error = None
-    try:
-        adjusted_payload = request_brsapi_candles(session, symbol, 3)
-        adjusted_candles, _ = decode_brsapi_daily(
-            adjusted_payload, symbol, 3, market_date
+def normalize_symbol(value):
+    return str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+
+
+def resolve_tsetmc_ins_code(session, symbol, expected_isin=None):
+    """Resolve the numeric TSETMC InsCode from its public symbol-search endpoint."""
+    query = quote(symbol, safe="")
+    url = f"https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/{query}"
+    response = request_with_retry(session, url)
+    payload = response.json()
+    rows = payload.get("instrumentSearch") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("TSETMC instrument search returned an unknown schema")
+    exact = [
+        row for row in rows
+        if normalize_symbol(row.get("lVal18AFC")) == normalize_symbol(symbol)
+        and str(row.get("insCode") or "").strip().isdigit()
+    ]
+    if expected_isin:
+        isin_matches = [
+            row for row in exact
+            if str(row.get("cIsin") or row.get("instrumentIsin") or "").strip() == expected_isin
+        ]
+        if isin_matches:
+            exact = isin_matches
+    if len(exact) != 1:
+        raise RuntimeError(
+            "TSETMC symbol search did not resolve one exact instrument "
+            f"(matches={len(exact)})"
         )
-    except Exception as exc:
-        adjusted_error = "{}".format(type(exc).__name__)
-    return "", raw_candles[-1300:], cadence, "BrsApi-Candlestick-type-2", adjusted_candles[-1300:], adjusted_error
+    return str(exact[0]["insCode"])
+
+
+def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
+    """Fetch validated daily OHLCV directly from TSETMC; no third-party API key."""
+    ins_code = str(cached_ins_code or "").strip()
+    if not ins_code.isdigit():
+        ins_code = resolve_tsetmc_ins_code(session, symbol, isin)
+    url = f"https://cdn.tsetmc.com/api/ClosingPrice/GetChartData/{ins_code}/D"
+    response = request_with_retry(session, url)
+    candles, cadence = decode_tsetmc_daily(response.json(), market_date)
+    return ins_code, candles[-1300:], cadence, "TSETMC-GetChartData-D", [], None
 
 
 def _valid_daily_file(path, isin, market_date, min_count=3):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != "BrsApi Candlestick type=2":
+        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != "TSETMC GetChartData resolution=D":
             return False
         valid, _ = validate_daily_cache_payload(
             payload, expected_isin=isin, market_date=market_date,
@@ -403,7 +431,7 @@ def main():
                 cache_valid = (
                     cache_valid
                     and cached.get("dataVersion") == DATA_VERSION
-                    and cached.get("source") == "BrsApi Candlestick type=2"
+                    and cached.get("source") == "TSETMC GetChartData resolution=D"
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
@@ -438,8 +466,8 @@ def main():
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "BrsApi Candlestick type=2",
-                "adjustedSource": "BrsApi Candlestick type=3" if adjusted_candles else None,
+                "source": "TSETMC GetChartData resolution=D",
+                "adjustedSource": None,
                 "adjustedCandleCount": len(adjusted_candles),
                 "adjustedCandles": adjusted_candles,
                 "adjustedError": adjusted_error,
@@ -563,7 +591,7 @@ def main():
         "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "BrsApi Candlestick type=2 raw daily; type=3 adjusted daily",
+        "source": "TSETMC public GetChartData resolution=D",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith3PlusValidDailyCandles": sum(
@@ -602,7 +630,7 @@ def main():
         "skippedCount": skipped, "failed": failed[:100],
         "averageMedianCalendarGapDays": round(statistics.mean(median_gaps), 2) if median_gaps else None,
         "totalDailyBars": daily_bars_total,
-        "instrumentMapCount": 0,
+        "instrumentMapCount": len(instrument_map),
         "workers": max_workers,
         "elapsedSeconds": round(time.monotonic() - started_at, 1),
     }
