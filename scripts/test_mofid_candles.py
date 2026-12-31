@@ -2,7 +2,7 @@
 """Offline regression tests for Mofid Bourse View daily OHLCV parsing."""
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,12 +16,10 @@ class MofidDailyCandleTests(unittest.TestCase):
         # 21:00 UTC maps to 00:30 the following day in Tehran.
         self.days = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"]
         timestamps = [
-            int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) + 21 * 3600
-            for day in self.days[:-1]
+            int((datetime.strptime(day, "%Y-%m-%d") - timedelta(days=1))
+                .replace(hour=21, tzinfo=timezone.utc).timestamp())
+            for day in self.days
         ]
-        timestamps.append(
-            int(datetime(2026, 12, 29, 21, 0, tzinfo=timezone.utc).timestamp())
-        )
         self.payload = {
             "s": "ok",
             "t": timestamps,
