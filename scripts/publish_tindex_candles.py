@@ -22,10 +22,10 @@ INSTRUMENT_MAP_FILE = Path("data/tsetmc-instrument-map.json")
 INDICES_FILE = Path("data/indices.json")
 BASE = "https://Api.BrsApi.ir/Tsetmc"
 BRSAPI_PUBLIC_EXAMPLE_KEY = "FreeSV0E1LSgB9RDjuf0QorSLViX8pPG"
-BRSAPI_MIN_INTERVAL_SECONDS = 0.30
+BRSAPI_MIN_INTERVAL_SECONDS = 1.05
 _brsapi_rate_lock = threading.Lock()
 _brsapi_last_request = 0.0
-PAUSE_SECONDS = 0.30
+PAUSE_SECONDS = 0.05
 TIMEOUT = (4, 12)
 DATA_VERSION = 3
 
