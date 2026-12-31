@@ -42,3 +42,10 @@ jobs:
         run: |
           python scripts/check_frontend_syntax.py
           node --check /tmp/shekar-alfa-x2-inline.js
+      - name: Build allowlisted Cloudflare Pages bundle
+        run: |
+          bash scripts/build_cloudflare_site.sh
+          test -s dist/index.html
+          test -s dist/data/market.json
+          test -s dist/data/candles-status.json
+          test -s dist/watchlist-details.js
