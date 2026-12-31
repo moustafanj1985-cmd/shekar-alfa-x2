@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME='x2-shell-v1';
+const CACHE_NAME='x2-shell-v2';
 const SHELL=['./','./index.html','./mobile-collector.js','./watchlist-details.js'];
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
