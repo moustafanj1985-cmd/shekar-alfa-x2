@@ -2,14 +2,26 @@
 """Read-only TSETMC public daily-candle smoke test for one symbol. Does not write cache files."""
 import json
 from pathlib import Path
-from publish_tindex_candles import create_session, fetch_symbol_daily
+from publish_tindex_candles import create_session, fetch_symbol_daily, normalize_symbol
+
+normalization_cases = [
+    ("سیسکو", "سیسکو"),
+    ("سيـسكو", "سیسکو"),
+    ("كگل", "کگل"),
+    ("فولـاد", "فولاد"),
+]
+for source, expected in normalization_cases:
+    actual = normalize_symbol(source)
+    if actual != expected:
+        raise SystemExit(f"Persian normalization failed: {source!r} -> {actual!r}")
+print("Persian/Arabic normalization: PASS")
 
 market_data = json.loads(Path("data/market.json").read_text(encoding="utf-8"))
 market_date = market_data.get("marketDate")
 rows = market_data.get("market") or []
 matches = [
     row for row in rows
-    if str(row.get("symbol") or "").strip().replace("ي", "ی").replace("ك", "ک") == "سیسکو"
+    if normalize_symbol(row.get("symbol")) == normalize_symbol("سیسکو")
 ]
 if len(matches) != 1:
     raise SystemExit(f"Expected exactly one سیسکو row in market.json; found {len(matches)}")
