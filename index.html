@@ -601,20 +601,41 @@ async function archiveIntradayWholeMarket(){
  const button=$('archiveAllIntraday'),status=$('archiveAllStatus');
  if(fullMarketArchiveRunning){fullMarketArchiveStop=true;status.textContent='درخواست توقف ثبت شد؛ نماد جاری تکمیل می‌شود…';return;}
  if(!instruments.length){status.textContent='ابتدا داده بازار را دریافت کن.';return;}
- fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف آرشیوسازی کل بازار';
+ fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف آرشیوسازی سطح ۱';
  const queue=instruments.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa'));
  let done=0,ok=0,failed=0;
- status.textContent='شروع آرشیوسازی '+queue.length+' نماد؛ دریافت مستقیم از TSETMC در مرورگر گوشی انجام می‌شود. صفحه را باز نگه دار.';
+ status.textContent='سطح ۱: دریافت فقط آخرین جلسه برای '+queue.length+' نماد؛ درخواست‌ها مستقیماً از مرورگر گوشی به TSETMC می‌روند.';
  try{
   for(const x of queue){
    if(fullMarketArchiveStop)break;
-   try{await ensureIntradayForScan(x);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
-   done++;status.textContent='آرشیو کل بازار: '+done+' از '+queue.length+' | دریافت موفق: '+ok+' | خطا/بدون داده: '+failed+(fullMarketArchiveStop?' | متوقف می‌شود':'');
-   await new Promise(resolve=>setTimeout(resolve,done%5===0?900:350));
+   try{await ensureIntradayForScan(x,1);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   done++;status.textContent='سطح ۱ کل بازار: '+done+' از '+queue.length+' | موفق: '+ok+' | خطا/بدون داده: '+failed+(fullMarketArchiveStop?' | توقف در حال انجام':'');
+   await new Promise(resolve=>setTimeout(resolve,done%5===0?700:250));
   }
  }finally{
-  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='ساخت آرشیو درون‌روزی کل نمادها';
-  status.textContent+=(done===queue.length?' | پایان صف کل بازار.':' | اجرای نوبت فعلی متوقف شد.')+' آرشیو محلی در IndexedDB همین مرورگر نگهداری می‌شود.';
+  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='سطح ۱: آخرین جلسه کل بازار';
+  status.textContent+=(done===queue.length?' | سطح ۱ تمام شد.':' | اجرای سطح ۱ متوقف شد.')+' داده‌های دریافت‌شده در IndexedDB همین مرورگر ذخیره می‌شوند.';
+ }
+}
+async function archiveIntradayDeepCandidates(){
+ const button=$('archiveDeepIntraday'),status=$('archiveAllStatus');
+ if(fullMarketArchiveRunning){fullMarketArchiveStop=true;status.textContent='درخواست توقف ثبت شد؛ نماد جاری تکمیل می‌شود…';return;}
+ const ids=intradayState.passedBothIds;
+ const queue=instruments.filter(x=>ids.has(String(x.id||'')));
+ if(!queue.length){status.textContent='هنوز نامزد تأییدشده هم‌زمان در ۴۵ و ۱۵ دقیقه نداریم؛ ابتدا غربال چندتایم‌فریمی را اجرا کن.';return;}
+ fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف تکمیل تاریخچه عمیق';
+ let done=0,ok=0,failed=0;
+ status.textContent='سطح ۳: تکمیل ۲۰ جلسه برای '+queue.length+' نامزد جدی؛ صفحه را باز نگه دار.';
+ try{
+  for(const x of queue){
+   if(fullMarketArchiveStop)break;
+   try{await ensureIntradayForScan(x,20);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   done++;status.textContent='سطح ۳: '+done+' از '+queue.length+' | تکمیل‌شده: '+ok+' | خطا: '+failed;
+   await new Promise(resolve=>setTimeout(resolve,done%3===0?900:400));
+  }
+ }finally{
+  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی';
+  status.textContent+=(done===queue.length?' | تکمیل تاریخچه عمیق تمام شد.':' | تکمیل تاریخچه عمیق متوقف شد.')+' آرشیو در IndexedDB مرورگر باقی می‌ماند.';
  }
 }
 async function scanIntradayUniverse(){
@@ -642,7 +663,7 @@ async function scanIntradayUniverse(){
   for(let i=0;i<candidates.length;i+=batchSize){
    const batch=candidates.slice(i,i+batchSize);
    await Promise.allSettled(batch.map(async item=>{
-    try{await ensureIntradayForScan(item);}
+    try{await ensureIntradayForScan(item,5);}
     catch(error){
      item.intraday={error:String(error?.message||error),timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:String(error?.message||error)}]))};
     }
@@ -1052,7 +1073,7 @@ async function drawSelectedChart(){
  renderIntradayReadout(x);
 
 }
-$('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);
+$('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);$('archiveDeepIntraday').addEventListener('click',archiveIntradayDeepCandidates);
 $('showCandidates').addEventListener('click',async()=>{if(intradayState.lockFilter)return;if(!instruments.length){$('filterInfo').textContent='داده بازار بارگذاری نشده؛ تلاش مجدد برای دریافت…';await load();if(!instruments.length){$('filterInfo').textContent='دریافت ناموفق بود: '+$('diagnostic').textContent;return;}}$('query').value='';$('industryFilter').value='';$('symbolFilter').innerHTML='<option value="">۲) ابتدا صنعت را انتخاب کن</option>';$('symbolFilter').disabled=true;$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
