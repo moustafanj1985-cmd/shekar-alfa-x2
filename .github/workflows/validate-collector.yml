@@ -54,3 +54,5 @@ jobs:
           test -s dist/data/market.json
           test -s dist/data/candles-status.json
           test -s dist/watchlist-details.js
+          test -s dist/mobile-collector.js
+          test -s dist/sw.js
