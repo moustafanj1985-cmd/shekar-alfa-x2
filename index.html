@@ -1009,6 +1009,21 @@ function candleArchiveLabel(x){
  const ageDays=Number.isFinite(latestMs)?Math.max(0,Math.floor((todayMs-latestMs)/86400000)):null;
  return 'آخرین کندل آرشیو: '+latest+(ageDays!==null&&ageDays>4?' | '+fmt(ageDays)+' روز تقویمی از آخرین کندل گذشته؛ داده قبلی حفظ شده و کندل مصنوعی ساخته نشده':'');
 }
+async function refreshSelectedIntraday(x){
+ if(!x)return;
+ const selectedId=x.id;
+ $('intradayReadout').innerHTML='<div class="notice">در حال بازخوانی معاملات آخرین جلسه نماد '+esc(x.name)+' مستقیماً از TSETMC و ذخیره کندل‌های واقعی…</div>';
+ try{
+  await loadIntradayForSelected(x,-1,true,true,1);
+  if($('chartSymbol').value!==selectedId)return;
+  if(x.intraday?.refreshError)throw new Error(x.intraday.refreshError);
+  $('chartSummary').textContent='آخرین جلسه از TSETMC بازخوانی شد؛ '+fmt(x.intraday?.tickCount||0)+' ردیف معامله | ذخیره محلی مرورگر';
+ }catch(error){
+  if($('chartSymbol').value===selectedId)$('chartSummary').textContent='بازخوانی لحظه‌ای ناموفق؛ آرشیو قبلی حفظ شد: '+String(error?.message||error);
+ }finally{
+  if($('chartSymbol').value===selectedId)drawSelectedChart();
+ }
+}
 async function drawSelectedChart(){
  const requestId=++chartRequestId;
  const x=instruments.find(v=>v.id===$('chartSymbol').value);
@@ -1100,7 +1115,7 @@ async function drawSelectedChart(){
 }
 $('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);$('archiveMidIntraday').addEventListener('click',archiveIntradayMidCandidates);$('archiveDeepIntraday').addEventListener('click',archiveIntradayDeepCandidates);
 $('showCandidates').addEventListener('click',async()=>{if(intradayState.lockFilter)return;if(!instruments.length){$('filterInfo').textContent='داده بازار بارگذاری نشده؛ تلاش مجدد برای دریافت…';await load();if(!instruments.length){$('filterInfo').textContent='دریافت ناموفق بود: '+$('diagnostic').textContent;return;}}$('query').value='';$('industryFilter').value='';$('symbolFilter').innerHTML='<option value="">۲) ابتدا صنعت را انتخاب کن</option>';$('symbolFilter').disabled=true;$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
-function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
+function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;refreshSelectedIntraday(chosen);}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
 $('chartTimeframeControls').addEventListener('click',e=>{
  const button=e.target.closest('button[data-timeframe]');if(!button)return;
@@ -1109,11 +1124,11 @@ $('chartTimeframeControls').addEventListener('click',e=>{
  drawSelectedChart();
 });
 $('chartLatest').addEventListener('click',()=>{chartHistoryOffset=0;drawSelectedChart();});
-$('chartSymbol').addEventListener('change',()=>{chartHistoryOffset=0;const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x)$('chartSearch').value=x.name;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
-$('rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-symbol]');if(!tr)return;const id=tr.getAttribute('data-symbol');if(!instruments.some(v=>v.id===id))return;$('chartSymbol').value=id;drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});$('connect').addEventListener('click',load);$('industryFilter').addEventListener('change',()=>{populateIndustrySymbols($('industryFilter').value,'');$('query').value='';render();});
+$('chartSymbol').addEventListener('change',()=>{chartHistoryOffset=0;const x=instruments.find(v=>v.id===$('chartSymbol').value);if(x){$('chartSearch').value=x.name;refreshSelectedIntraday(x);}else drawSelectedChart();$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});
+$('rows').addEventListener('click',e=>{const tr=e.target.closest('tr[data-symbol]');if(!tr)return;const id=tr.getAttribute('data-symbol'),x=instruments.find(v=>v.id===id);if(!x)return;$('chartSymbol').value=id;$('chartSearch').value=x.name;refreshSelectedIntraday(x);$('symbolDetail').scrollIntoView({behavior:'smooth',block:'start'});});$('connect').addEventListener('click',load);$('industryFilter').addEventListener('change',()=>{populateIndustrySymbols($('industryFilter').value,'');$('query').value='';render();});
 function normalizeSearchText(v){return String(v||'').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').toLocaleLowerCase('fa').replace(/\s+/g,'')}
 function globalSymbolMatches(q){const n=normalizeSearchText(q);if(!n)return [];return instruments.filter(x=>normalizeSearchText(x.name).includes(n)||normalizeSearchText(x.company).includes(n)||normalizeSearchText(x.id).includes(n)).slice(0,30)}
-function chooseGlobalSymbol(q){const n=normalizeSearchText(q);if(!n)return false;const matches=globalSymbolMatches(q);const x=matches.find(v=>normalizeSearchText(v.name)===n||normalizeSearchText(v.id)===n||normalizeSearchText(v.company)===n)||(matches.length===1?matches[0]:null);if(!x)return false;$('industryFilter').value=x.industryKey||'UNCLASSIFIED';populateIndustrySymbols($('industryFilter').value,x.id);$('symbolFilter').value=x.id;$('globalSymbolSearch').value=x.name;$('query').value='';render();$('chartSymbol').value=x.id;drawSelectedChart();return true}
+function chooseGlobalSymbol(q){const n=normalizeSearchText(q);if(!n)return false;const matches=globalSymbolMatches(q);const x=matches.find(v=>normalizeSearchText(v.name)===n||normalizeSearchText(v.id)===n||normalizeSearchText(v.company)===n)||(matches.length===1?matches[0]:null);if(!x)return false;$('industryFilter').value=x.industryKey||'UNCLASSIFIED';populateIndustrySymbols($('industryFilter').value,x.id);$('symbolFilter').value=x.id;$('globalSymbolSearch').value=x.name;$('query').value='';render();$('chartSymbol').value=x.id;refreshSelectedIntraday(x);return true}
 $('globalSymbolSearch').addEventListener('input',()=>{const q=$('globalSymbolSearch').value,m=globalSymbolMatches(q),n=normalizeSearchText(q);$('globalSymbolOptions').innerHTML=m.map(x=>'<option value="'+esc(x.name)+'">'+esc(x.company||x.id)+'</option>').join('');const exact=m.find(x=>normalizeSearchText(x.name)===n||normalizeSearchText(x.id)===n||normalizeSearchText(x.company)===n);if(exact)chooseGlobalSymbol(q);else if(!q.trim()){$('industryFilter').value='';populateIndustrySymbols('','');$('symbolFilter').value='';render()}});
 $('globalSymbolSearch').addEventListener('change',()=>{if(!chooseGlobalSymbol($('globalSymbolSearch').value)){const m=globalSymbolMatches($('globalSymbolSearch').value);$('filterInfo').textContent=m.length?'چند نتیجه پیدا شد؛ نام دقیق نماد را از پیشنهادها انتخاب کن.':'نمادی با این عبارت پیدا نشد.'}});
 $('globalSymbolSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(!chooseGlobalSymbol($('globalSymbolSearch').value)){const m=globalSymbolMatches($('globalSymbolSearch').value);if(m.length)chooseGlobalSymbol(m[0].name);else $('filterInfo').textContent='نمادی با این عبارت پیدا نشد.'}}});
