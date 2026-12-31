@@ -316,8 +316,8 @@ def decode_brsapi_daily(payload, symbol, candle_type, market_date):
     age = (target - latest).days
     if age < 0:
         raise RuntimeError("BrsApi candle date is in the future")
-    if age > 14:
-        raise RuntimeError("BrsApi latest candle is older than 14 calendar days")
+    if age > 4:
+        raise RuntimeError("BrsApi latest candle is older than 4 calendar days")
     ok, reason, cadence = validate_daily_cadence(candles)
     if not ok:
         raise RuntimeError(reason + ": " + json.dumps(cadence, ensure_ascii=False))
