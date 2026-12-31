@@ -137,7 +137,7 @@ export default {
         return json({ error: "unauthorized" }, 401);
       }
       if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
-      const match = url.pathname.match(/^\\/collector\\/upload\\/([A-Z0-9]{12})$/);
+      const match = url.pathname.match(/^\/collector\/upload\/([A-Z0-9]{12})$/);
       if (!match) return json({ error: "not_found" }, 404);
       const isin = match[1];
       let incoming;
@@ -177,7 +177,7 @@ export default {
       const lastUpload = await env.MARKET_HISTORY.get("meta:last-upload", { type: "json" });
       return json({ ok: true, storage: "cloudflare-kv", lastUpload });
     }
-    const centralHistory = url.pathname.match(/^\\/central\\/history\\/([A-Z0-9]{12})$/);
+    const centralHistory = url.pathname.match(/^\/central\/history\/([A-Z0-9]{12})$/);
     if (centralHistory && request.method === "GET") {
       if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
       const value = await env.MARKET_HISTORY.get("candle:" + centralHistory[1], { type: "json" });
