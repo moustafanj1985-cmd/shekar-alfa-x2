@@ -348,6 +348,8 @@ def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None)
 def _valid_daily_file(path, isin, market_date, min_count=3):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != "BrsApi Candlestick type=2":
+            return False
         valid, _ = validate_daily_cache_payload(
             payload, expected_isin=isin, market_date=market_date,
             max_age_days=4, min_count=min_count,
@@ -402,6 +404,11 @@ def main():
                 cache_valid, _ = validate_daily_cache_payload(
                     cached, expected_isin=isin, market_date=market_date,
                     max_age_days=4, min_count=3,
+                )
+                cache_valid = (
+                    cache_valid
+                    and cached.get("dataVersion") == DATA_VERSION
+                    and cached.get("source") == "BrsApi Candlestick type=2"
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
