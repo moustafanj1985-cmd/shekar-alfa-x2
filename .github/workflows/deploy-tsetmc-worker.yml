@@ -1,0 +1,35 @@
+name: Deploy TSETMC API Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-tsetmc-api-worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Deploy dedicated TSETMC API Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy cloudflare/tsetmc-proxy.js --name shekar-tsetmc-proxy --compatibility-date 2026-12-01
+      - name: Verify Worker health endpoint
+        run: |
+          set -euo pipefail
+          URL="https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev"
+          BODY="$(curl --fail --silent --show-error --max-time 20 "$URL/health")"
+          echo "$BODY" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("service") == "restricted-tsetmc-proxy", d; print("Worker health: OK")'
+      - name: Verify symbol search returns JSON
+        run: |
+          set -euo pipefail
+          URL="https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev"
+          BODY="$(curl --fail --silent --show-error --max-time 30 --get --data-urlencode "q=سیسکو" "$URL/search/سیسکو")"
+          echo "$BODY" | python -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d,dict) and isinstance(d.get("instrumentSearch"),list), "Unexpected TSETMC search schema"; print("TSETMC search: JSON schema OK; matches=" + str(len(d["instrumentSearch"])))'
