@@ -401,7 +401,23 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  if(cached&&now-cached.savedAt<cacheTtl){
   x.intraday=intradayCache[cacheKey].data;if(!quiet)renderIntradayReadout(x);return;
  }
- if(intradayLoading[cacheKey])return;
+ if(intradayLoading[cacheKey]){
+  // Join the in-flight request instead of returning with an empty chart.
+  let wait=0;
+  while(intradayLoading[cacheKey]&&wait<240){
+   await new Promise(resolve=>setTimeout(resolve,250));
+   wait++;
+  }
+  if(intradayLoading[cacheKey]){
+   const reason='مهلت انتظار برای درخواست هم‌زمان تاریخچه درون‌روزی تمام شد.';
+   x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
+  }else{
+   const completed=intradayCache[cacheKey];
+   if(completed?.data)x.intraday=completed.data;
+  }
+  if(!quiet)renderIntradayReadout(x);
+  return;
+ }
  intradayLoading[cacheKey]=true;
  if(!quiet){$('intradayReadout').innerHTML='<div class="notice">دریافت تاریخچه معاملات TSETMC برای '+historySessions+' جلسه اخیر و ساخت کندل‌های ۴۵، ۱۵ و ۵ دقیقه‌ای…</div>';renderIntradayReadout(x);}
  try{
