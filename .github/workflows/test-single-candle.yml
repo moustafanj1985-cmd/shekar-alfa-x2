@@ -1,0 +1,36 @@
+name: Single-symbol daily candle smoke test
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/test_single_candle.py"
+      - "scripts/publish_tindex_candles.py"
+      - "scripts/candle_validation.py"
+      - ".github/workflows/test-single-candle.yml"
+      - "data/market.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: single-symbol-candle-smoke
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Fetch and validate سیسکو only (read-only)
+        timeout-minutes: 5
+        env:
+          MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
+        run: python scripts/test_single_candle.py
