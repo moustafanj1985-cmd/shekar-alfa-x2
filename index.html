@@ -366,7 +366,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    return;
   }
  }
- const sessionDates=[...new Set((x.candles||[]).map(c=>String(c?.time||'').slice(0,10)).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d)))].sort();
+ const sessionDates=[...new Set((x.candles||[]).map(c=>String(c?.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
  const dailyDate=sessionDates.at(-1)||'';
  if(!dailyDate){
   const msg='آرشیو روزانه نماد بارگذاری شد، اما تاریخ جلسه معتبر در کندل‌ها پیدا نشد.';
@@ -410,7 +410,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   const tehranDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(tehranNow);
   const tehranParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(tehranNow);
   const tehranMinute=Number(tehranParts.find(p=>p.type==='hour')?.value||0)*60+Number(tehranParts.find(p=>p.type==='minute')?.value||0);
-  const dates=[...new Set((x.candles||[]).map(c=>String(c.time||'').slice(0,10)).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d)))].sort().slice(-historySessions);
+  const dates=[...new Set((x.candles||[]).map(c=>String(c.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-historySessions);
   const allBars={'45m':[],'15m':[],'5m':[]};
   const routeDiagnostics=[];let totalTicks=0,daysWithTrades=0,source='TSETMC تاریخچه معاملات چندجلسه‌ای';
   const fetchRows=async(url,key)=>{
