@@ -97,6 +97,7 @@ button{white-space:normal}
 <button type="button" data-timeframe="15m" aria-label="۱۵ دقیقه">۱۵د</button>
 <button type="button" data-timeframe="5m" aria-label="۵ دقیقه">۵د</button>
 </div>
+<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">ساخت آرشیو درون‌روزی کل نمادها</button><span id="archiveAllStatus" class="muted" aria-live="polite">برای جمع‌آوری تاریخچه همه نمادها، دکمه را اجرا کن.</span></div>
 <div class="history-strip" id="chartHistoryControls">
 <button type="button" id="chartLatest" aria-label="رفتن به آخرین کندل‌ها" title="آخرین کندل‌ها">↻</button>
 <small id="chartHistoryStatus" class="muted" aria-live="polite"></small>
@@ -117,7 +118,7 @@ button{white-space:normal}
 </main>
 <script>
 const API='./data/market.json';
-const $=id=>document.getElementById(id);let instruments=[];let candleCache={};let candleCacheLoaded={};let intradayCache={};let intradayLoading={};const INTRADAY_ARCHIVE_KEY='shekar-alfa-x2-intraday-archive-v1';let chartRequestId=0;let intradayScanRunning=false;let chartTimeframe='1d';let chartHistoryOffset=0;const CHART_WINDOW_SIZE=80;
+const $=id=>document.getElementById(id);let instruments=[];let candleCache={};let candleCacheLoaded={};let intradayCache={};let intradayLoading={};let fullMarketArchiveRunning=false;let fullMarketArchiveStop=false;let intradayArchiveDbPromise=null;const INTRADAY_ARCHIVE_KEY='shekar-alfa-x2-intraday-archive-v1';let chartRequestId=0;let intradayScanRunning=false;let chartTimeframe='1d';let chartHistoryOffset=0;const CHART_WINDOW_SIZE=80;
 const intradayState={running:false,lockFilter:false,checkedIds:new Set(),passed45Ids:new Set(),passed15Ids:new Set(),passedBothIds:new Set(),incompleteOrErrorIds:new Set(),lastReport:null,selectionControlState:null};
 // Scan results are isolated from the full market list; only dual-timeframe passes enter the intraday filter.
 const aliases={
@@ -341,21 +342,24 @@ function validArchivedIntraday(data){
   if(!['240m','60m','45m','15m','5m'].some(k=>data.timeframes[k].candles.some(b=>b&&!b.partial&&['open','high','low','close'].every(q=>Number.isFinite(Number(b[q]))&&Number(b[q])>0))))return false;
  return true;
 }
-function readIntradayArchive(key){
- try{
-  const store=JSON.parse(localStorage.getItem(INTRADAY_ARCHIVE_KEY)||'{}');
-  const item=store&&store[key];
-  return item&&validArchivedIntraday(item.data)?item:null;
- }catch(_){return null;}
+function openIntradayArchiveDb(){
+ if(!('indexedDB'in window))return Promise.resolve(null);
+ if(intradayArchiveDbPromise)return intradayArchiveDbPromise;
+ intradayArchiveDbPromise=new Promise(resolve=>{
+  try{const request=indexedDB.open('shekar-alfa-x2-market-archive',1);
+   request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('intraday'))db.createObjectStore('intraday',{keyPath:'key'});};
+   request.onsuccess=()=>resolve(request.result);request.onerror=()=>resolve(null);
+  }catch(_){resolve(null);}
+ });return intradayArchiveDbPromise;
 }
-function writeIntradayArchive(key,item){
- try{
-  const store=JSON.parse(localStorage.getItem(INTRADAY_ARCHIVE_KEY)||'{}');
-  store[key]=item;
-  const keys=Object.keys(store);
-  for(const k of keys.slice(0,Math.max(0,keys.length-80)))delete store[k];
-  localStorage.setItem(INTRADAY_ARCHIVE_KEY,JSON.stringify(store));
- }catch(_){}
+async function readIntradayArchive(key){
+ try{const db=await openIntradayArchiveDb();if(db){const item=await new Promise(resolve=>{try{const q=db.transaction('intraday','readonly').objectStore('intraday').get(key);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>resolve(null);}catch(_){resolve(null);}});if(item&&validArchivedIntraday(item.data))return item;}}catch(_){}
+ try{const store=JSON.parse(localStorage.getItem(INTRADAY_ARCHIVE_KEY)||'{}'),item=store&&store[key];return item&&validArchivedIntraday(item.data)?item:null;}catch(_){return null;}
+}
+async function writeIntradayArchive(key,item){
+ let stored=false;try{const db=await openIntradayArchiveDb();if(db)stored=await new Promise(resolve=>{try{const tx=db.transaction('intraday','readwrite');tx.objectStore('intraday').put({key,...item});tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);}catch(_){resolve(false);}});}catch(_){}
+ if(!stored){try{const store=JSON.parse(localStorage.getItem(INTRADAY_ARCHIVE_KEY)||'{}');store[key]=item;const keys=Object.keys(store);for(const k of keys.slice(0,Math.max(0,keys.length-80)))delete store[k];localStorage.setItem(INTRADAY_ARCHIVE_KEY,JSON.stringify(store));}catch(_){}}
+ return stored;
 }
 async function loadIntradayForSelected(x,requestId,quiet=false,force=false,historySessions=20){
  // Always hydrate and validate the symbol's daily archive before deriving session dates.
@@ -390,7 +394,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  historySessions=Math.max(1,Math.min(30,Number(historySessions)||20));
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const archiveKey=x.id+'_h'+historySessions;
- const archived=readIntradayArchive(cacheKey)||readIntradayArchive(archiveKey);
+ const archived=(await readIntradayArchive(cacheKey))||(await readIntradayArchive(archiveKey));
  if(archived&&validArchivedIntraday(archived.data)){
   intradayCache[cacheKey]=archived;
   if(!validArchivedIntraday(x.intraday))x.intraday=archived.data;
@@ -403,7 +407,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
     backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k])){
   if(validArchivedIntraday(x.intraday)){
    const saved={data:x.intraday,savedAt:Date.now()};
-   writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
+   await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);
   }
   if(!quiet)renderIntradayReadout(x);
   return;
@@ -432,7 +436,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   return;
  }
  intradayLoading[cacheKey]=true;
- if(!quiet){$('intradayReadout').innerHTML='<div class="notice">دریافت تاریخچه معاملات TSETMC برای '+historySessions+' جلسه اخیر و ساخت کندل‌های ۴۵، ۱۵ و ۵ دقیقه‌ای…</div>';renderIntradayReadout(x);}
+ if(!quiet){$('intradayReadout').innerHTML='<div class="notice">دریافت تاریخچه معاملات TSETMC برای '+historySessions+' جلسه اخیر و ساخت کندل‌های ۴ ساعته، ۱ ساعته، ۴۵، ۱۵ و ۵ دقیقه‌ای…</div>';renderIntradayReadout(x);}
  try{
   const insCode=await resolveTsetmcInsCode(x);
   const tehranNow=new Date();
@@ -481,7 +485,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
   }};
   const saved={data,savedAt:Date.now()};
-  intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
+  intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
@@ -496,7 +500,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
     }
    }
    x.intraday=restored;
-   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
+   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);
   }else{
    x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
    intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
@@ -560,6 +564,26 @@ async function ensureIntradayForScan(x){
  while(intradayLoading[cacheKey]&&wait<240){await new Promise(resolve=>setTimeout(resolve,250));wait++;}
  if(intradayLoading[cacheKey])throw new Error('مهلت انتظار دریافت کندل درون‌روزی تمام شد');
  if(!x.intraday?.timeframes)throw new Error('پاسخ تایم‌فریم‌های درون‌روزی ثبت نشد');
+}
+async function archiveIntradayWholeMarket(){
+ const button=$('archiveAllIntraday'),status=$('archiveAllStatus');
+ if(fullMarketArchiveRunning){fullMarketArchiveStop=true;status.textContent='درخواست توقف ثبت شد؛ نماد جاری تکمیل می‌شود…';return;}
+ if(!instruments.length){status.textContent='ابتدا داده بازار را دریافت کن.';return;}
+ fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف آرشیوسازی کل بازار';
+ const queue=instruments.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa'));
+ let done=0,ok=0,failed=0;
+ status.textContent='شروع آرشیوسازی '+queue.length+' نماد؛ دریافت مستقیم از TSETMC در مرورگر گوشی انجام می‌شود. صفحه را باز نگه دار.';
+ try{
+  for(const x of queue){
+   if(fullMarketArchiveStop)break;
+   try{await ensureIntradayForScan(x);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   done++;status.textContent='آرشیو کل بازار: '+done+' از '+queue.length+' | دریافت موفق: '+ok+' | خطا/بدون داده: '+failed+(fullMarketArchiveStop?' | متوقف می‌شود':'');
+   await new Promise(resolve=>setTimeout(resolve,done%5===0?900:350));
+  }
+ }finally{
+  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='ساخت آرشیو درون‌روزی کل نمادها';
+  status.textContent+=(done===queue.length?' | پایان صف کل بازار.':' | اجرای نوبت فعلی متوقف شد.')+' آرشیو محلی در IndexedDB همین مرورگر نگهداری می‌شود.';
+ }
 }
 async function scanIntradayUniverse(){
  const button=$('scanIntraday'),status=$('intradayScanStatus');
@@ -962,7 +986,7 @@ async function drawSelectedChart(){
   renderSelectedIntradayChart(x,chartTimeframe);
   renderIntradayReadout(x);
   $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+({'240m':'۴ ساعت','60m':'۱ ساعت','45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'</b></span><span class="stat">تأیید روند<b>'+(x.intraday?.timeframes?.[chartTimeframe]?.pass?'تأیید شد':'تأیید نشد / داده ناکافی')+'</b></span><span class="stat">تعداد کندل<b>'+fmt(x.intraday?.timeframes?.[chartTimeframe]?.candleCount||0)+'</b></span>';
-  $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است | '+candleArchiveLabel(x);
+  $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'240m':'۴ ساعت','60m':'۱ ساعت','45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است | '+candleArchiveLabel(x);
   return;
  }
  if(!x.candles||x.candles.length<3){$('priceChart').innerHTML='<p class="warn">برای '+esc(x.name)+' هنوز حداقل ۳ کندل روزانه معتبر دریافت نشده؛ تاریخچه نماد کوتاه یا ناکافی است.</p>';$('indicatorReadout').innerHTML='';const sr0=x.supportResistance||{};$('srReadout').innerHTML=sr0.available?'سطوح محاسبه‌شده در جدول زیر موجودند.':'<span class=warn>'+esc(sr0.reason||'داده کافی برای محاسبه حمایت و مقاومت وجود ندارد.')+'</span>';return}
@@ -996,7 +1020,7 @@ async function drawSelectedChart(){
  renderIntradayReadout(x);
 
 }
-$('scanIntraday').addEventListener('click',scanIntradayUniverse);
+$('scanIntraday').addEventListener('click',scanIntradayUniverse);$('archiveAllIntraday').addEventListener('click',archiveIntradayWholeMarket);
 $('showCandidates').addEventListener('click',async()=>{if(intradayState.lockFilter)return;if(!instruments.length){$('filterInfo').textContent='داده بازار بارگذاری نشده؛ تلاش مجدد برای دریافت…';await load();if(!instruments.length){$('filterInfo').textContent='دریافت ناموفق بود: '+$('diagnostic').textContent;return;}}$('query').value='';$('industryFilter').value='';$('symbolFilter').innerHTML='<option value="">۲) ابتدا صنعت را انتخاب کن</option>';$('symbolFilter').disabled=true;$('filter').value='watch';render();$('rows').scrollIntoView({behavior:'smooth',block:'center'});});
 function selectChartSearch(){const q=$('chartSearch').value.trim().toLocaleLowerCase('fa');if(!q)return;const matches=instruments.filter(x=>x.name.toLocaleLowerCase('fa').includes(q)||String(x.company||'').toLocaleLowerCase('fa').includes(q)||String(x.id||'').toLocaleLowerCase('fa').includes(q));const exact=matches.find(x=>x.name.toLocaleLowerCase('fa')===q||String(x.id||'').toLocaleLowerCase('fa')===q||String(x.company||'').toLocaleLowerCase('fa')===q);const chosen=exact||matches[0];if(chosen){$('chartSymbol').value=chosen.id;$('chartSearch').value=chosen.name;drawSelectedChart();}else{$('chartSummary').textContent='هیچ نمادی با این عبارت پیدا نشد.';}}
 $('chartSearch').addEventListener('input',filterChartChoices);$('chartSearch').addEventListener('change',selectChartSearch);$('chartSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();selectChartSearch();}});
