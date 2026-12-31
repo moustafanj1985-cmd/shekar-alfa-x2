@@ -90,7 +90,7 @@ def request_with_retry(session, url, headers=None):
         parsed_url = urlsplit(url)
         if parsed_url.netloc.lower() == "cdn.tsetmc.com":
             search_match = __import__("re").fullmatch(r"/api/Instrument/GetInstrumentSearch/(.+)", parsed_url.path)
-            chart_match = __import__("re").fullmatch(r"/api/ClosingPrice/GetChartData/(\\d+)/D", parsed_url.path)
+            chart_match = __import__("re").fullmatch(r"/api/ClosingPrice/GetChartData/(\d+)/D", parsed_url.path)
             if search_match:
                 symbol = unquote(search_match.group(1))
                 request_url = worker_base + "/search/" + quote(symbol, safe="")
