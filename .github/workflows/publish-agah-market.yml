@@ -39,6 +39,7 @@ jobs:
       CACHE_VERSION: "v2"
       INTRADAY_SYMBOL_TIMEOUT_SECONDS: "45"
       MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
+      BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
 
     steps:
       - name: Checkout
