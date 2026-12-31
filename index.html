@@ -62,7 +62,7 @@ button{white-space:normal}
 </section>
 <section class="card" data-x2-view="refresh">
 <div class="row"><button id="connect">بازخوانی آخرین داده منتشرشده</button><span id="connection" class="warn">هنوز داده‌ای دریافت نشده</span><span id="updated" class="muted"></span></div><div class="notice" id="collectorProgress" style="margin-top:9px">وضعیت دریافت محلی: در انتظار اتصال به collector.py</div>
-<p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از بورس‌ویو مفید، بر اساس شناسه یکتای نماد (ISIN)، دریافت و از نظر تناوب و تازگی اعتبارسنجی می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. به‌روزرسانی خودکار برنامه‌ریزی‌شده است و تیک‌به‌تیک نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
+<p class="notice">این نسخه فقط داده عمومی بازار را می‌خواند. سفارش‌گذاری خودکار یا ورود به مفید انجام نمی‌دهد. داده تابلو و فیلتر بنیادی از API عمومی آگاه و تاریخچه کندلی روزانه از بورس‌ویو مفید، بر اساس شناسه یکتای نماد (ISIN)، دریافت و از نظر تناوب و تازگی اعتبارسنجی می‌شود. پس از تأیید روزانه، معاملات TSETMC در مرورگر به کندل‌های ۴ ساعته، ۱ ساعته، ۴۵، ۱۵ و ۵ دقیقه تجمیع می‌شود؛ اگر API در دسترس نباشد، هیچ تأیید درون‌روزی ساختگی صادر نمی‌شود. به‌روزرسانی خودکار برنامه‌ریزی‌شده است و تیک‌به‌تیک نیست. هیچ رمز، کد پیامکی یا کوکی کارگزاری وارد نکن.</p>
 </section>
 <section class="card" id="watchlistCard" data-x2-view="watchlist">
 <h3>⭐ دیده‌بان شخصی</h3>
@@ -91,6 +91,8 @@ button{white-space:normal}
 <button type="button" data-timeframe="1mo" aria-label="ماهانه">ماهانه</button>
 <button type="button" data-timeframe="1w" aria-label="هفتگی">هفتگی</button>
 <button type="button" data-timeframe="1d" class="active" aria-label="روزانه">روزانه</button>
+<button type="button" data-timeframe="240m" aria-label="۴ ساعت">۴س</button>
+<button type="button" data-timeframe="60m" aria-label="۱ ساعت">۱س</button>
 <button type="button" data-timeframe="45m" aria-label="۴۵ دقیقه">۴۵د</button>
 <button type="button" data-timeframe="15m" aria-label="۱۵ دقیقه">۱۵د</button>
 <button type="button" data-timeframe="5m" aria-label="۵ دقیقه">۵د</button>
@@ -193,7 +195,7 @@ function entryPlan(x){
  if(!t.finalPass)return {status:'فیلتر نهایی روزانه کامل نیست',reason:'تأیید تریگر، روند هفتگی، شاخص بازار و صنعت هنوز کامل نشده است'};
  if(!sr.available||!price)return {status:'حمایت روزانه تأیید نشده',reason:sr.reason||'حمایت معتبر روزانه یا قیمت مبنا موجود نیست'};
  const frames=x.intraday?.timeframes||{};
- const ordered=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
+ const ordered=[['240m','۴ ساعت'],['60m','۱ ساعت'],['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
  const unavailable=ordered.filter(([key])=>!frames[key]?.available);
  if(!x.intraday?.dailyConfirmed||unavailable.length){
   const detail=unavailable.map(([key,label])=>label+': '+(frames[key]?.reason||'داده دریافت نشده')).join(' | ');
@@ -284,15 +286,15 @@ function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
 }
 function analyzeBrowserIntraday(allBars,interval){
  const bars=(allBars||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0);
- const minimum=interval==='45m'?4:interval==='15m'?9:5;
+ const minimum=interval==='240m'?3:interval==='60m'?5:interval==='45m'?4:interval==='15m'?9:5;
  if(bars.length<minimum)return {available:false,pass:false,candleCount:bars.length,reason:'کندل کامل کافی برای '+interval+' دریافت نشد؛ موجود: '+bars.length};
  const closes=bars.map(b=>Number(b.close)),last=bars[bars.length-1],prev=bars[bars.length-2];
- const period=interval==='15m'?9:5,average=closes.slice(-period).reduce((a,b)=>a+b,0)/period;
+ const period=interval==='240m'?3:interval==='60m'?5:interval==='45m'?5:interval==='15m'?9:5,average=closes.slice(-period).reduce((a,b)=>a+b,0)/period;
  const bullish=Number(last.close)>Number(last.open);
  let passed=false,reason='';
- if(interval==='45m'){
+ if(interval==='45m'||interval==='60m'||interval==='240m'){
   passed=closes.at(-1)>average&&closes.at(-1)>=closes.at(-2);
-  reason=passed?'جهت ۴۵ دقیقه‌ای صعودی است':'قیمت بالای میانگین کوتاه‌مدت و تثبیت صعودی ندارد';
+  reason=passed?'جهت '+({ '45m':'۴۵ دقیقه‌ای','60m':'۱ ساعته','240m':'۴ ساعته'}[interval])+' صعودی است':'قیمت بالای میانگین کوتاه‌مدت و تثبیت صعودی ندارد';
  }else if(interval==='15m'){
   passed=closes.at(-1)>average&&bullish&&closes.at(-1)>=closes.at(-2);
   reason=passed?'تثبیت ۱۵ دقیقه‌ای برقرار است':'تثبیت و کندل صعودی ۱۵ دقیقه‌ای تأیید نشد';
@@ -304,7 +306,7 @@ function analyzeBrowserIntraday(allBars,interval){
  return {available:true,pass:passed,candleCount:bars.length,lastTime:last.time,lastClose:closes.at(-1),smaShort:average,bullishCandle:bullish,reason,candles:allBars};
 }
 function renderIntradayReadout(x){
- const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
+ const labels=[['240m','۴ ساعت'],['60m','۱ ساعت'],['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
  if(!x.intraday?.timeframes){$('intradayReadout').innerHTML='<div class="muted">برای مشاهده رفتار درون‌روزی، تاریخچه TSETMC هنوز دریافت نشده است.</div>'+renderBehaviorConsensus(x);return;}
  const frames=x.intraday.timeframes;
  const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد':'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
@@ -319,7 +321,7 @@ function renderIntradayReadout(x){
  $('intradayReadout').innerHTML='<div class="notice" style="width:100%"><b>وضعیت داده‌های درون‌روزی '+esc(x.name)+'</b><div class="muted">'+volumeCheck+'</div><br>'+frameStatus+'</div>'+renderBehaviorConsensus(x)+behavior;
 }
 function renderSelectedIntradayChart(x,tf){
- const labels={'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'};
+ const labels={'240m':'۴ ساعت','60m':'۱ ساعت','45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'};
  const v=x.intraday?.timeframes?.[tf],allBars=(v?.candles||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0),bars=getChartWindow(allBars);
  if(!v||!v.available||!bars.length){
   $('priceChart').innerHTML='<div class="notice"><b>نمودار '+labels[tf]+'</b><p class="warn">'+esc(v?.reason||'داده این تایم‌فریم هنوز دریافت نشده است.')+'</p><p class="muted">در صورت خالی بودن پاسخ TSETMC، کندل ساختگی نمایش داده نمی‌شود.</p></div>';
@@ -335,7 +337,7 @@ function renderSelectedIntradayChart(x,tf){
  $('priceChart').innerHTML='<div class="muted">نمودار '+labels[tf]+' | '+bars.length+' کندل کامل | زرد: میانگین ۲۰ کندلی | آبی: میانگین ۵۰ کندلی | پایین: حجم معاملات</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:700px;background:#0d1726;border-radius:9px"><g stroke="#34445c" stroke-dasharray="3 5">'+[0,1,2,3,4].map(i=>'<line x1="'+p+'" x2="'+(W-p)+'" y1="'+(p+i*(H-2*p)/4)+'" y2="'+(p+i*(H-2*p)/4)+'"/>').join('')+'</g>'+candleShapes+maLine(20,'#ffd16c')+maLine(50,'#72b7ff')+volume+'</svg><div class="muted">آخرین کندل: '+esc(String(bars[bars.length-1].time||''))+' | پایانی: '+fmt(bars[bars.length-1].close)+' ریال | حجم: '+fmt(bars[bars.length-1].volume)+' | منبع: '+esc(x.intraday?.source||'TSETMC')+'</div>';
 }
 function validArchivedIntraday(data){
- if(!data||!data.timeframes||!['45m','15m','5m'].some(k=>Array.isArray(data.timeframes[k]?.candles)&&data.timeframes[k].candles.some(b=>b&&!b.partial&&['open','high','low','close'].every(q=>Number.isFinite(Number(b[q]))&&Number(b[q])>0))))return false;
+ if(!data||!data.timeframes||!['240m','60m','45m','15m','5m'].some(k=>Array.isArray(data.timeframes[k]?.candles)&&data.timeframes[k].candles.some(b=>b&&!b.partial&&['open','high','low','close'].every(q=>Number.isFinite(Number(b[q]))&&Number(b[q])>0))))return false;
  return true;
 }
 function readIntradayArchive(key){
@@ -437,7 +439,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   const tehranParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(tehranNow);
   const tehranMinute=Number(tehranParts.find(p=>p.type==='hour')?.value||0)*60+Number(tehranParts.find(p=>p.type==='minute')?.value||0);
   const dates=[...new Set((x.candles||[]).map(c=>String(c.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-historySessions);
-  const allBars={'45m':[],'15m':[],'5m':[]};
+  const allBars={'240m':[],'60m':[],'45m':[],'15m':[],'5m':[]};
   const routeDiagnostics=[];let totalTicks=0,daysWithTrades=0,source='TSETMC تاریخچه معاملات چندجلسه‌ای';
   const fetchRows=async(url,key)=>{
    try{
@@ -461,7 +463,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    if(!ticks.length)ticks=await fetchRows('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/true','tradeHistory');
    if(ticks.length){
     daysWithTrades++;totalTicks+=ticks.length;
-    for(const interval of [45,15,5]){
+    for(const interval of [240,60,45,15,5]){
      const key=interval+'m';
      allBars[key].push(...aggregateTsetmcTicks(ticks,date,interval,sessionClosed));
     }
@@ -471,6 +473,8 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   for(const key of Object.keys(allBars))allBars[key].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   if(!totalTicks)throw new Error('برای '+dates.length+' جلسه گذشته ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
   const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
+   '240m':analyzeBrowserIntraday(allBars['240m'],'240m'),
+   '60m':analyzeBrowserIntraday(allBars['60m'],'60m'),
    '45m':analyzeBrowserIntraday(allBars['45m'],'45m'),
    '15m':analyzeBrowserIntraday(allBars['15m'],'15m'),
    '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
@@ -800,7 +804,7 @@ function renderPriceAction(bars,x,label,includeMarketSnapshot=false){
 }
 function renderBehaviorConsensus(x){
  const rows=[['روزانه',analyzeCandlePriceAction(x.candles,x,true)],['هفتگی',analyzeCandlePriceAction(aggregateDailyCandlesToHigher(x.candles,'1w'),x,false)]];
- for(const [key,label] of [['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']]){
+ for(const [key,label] of [['240m','۴ ساعت'],['60m','۱ ساعت'],['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']]){
   const frame=x.intraday?.timeframes?.[key],bars=(frame?.candles||[]).filter(b=>!b.partial);
   rows.push([label,frame?.available?analyzeCandlePriceAction(bars,x,false):{available:false,bias:'unknown',reason:'داده این تایم‌فریم موجود نیست'}]);
  }
@@ -943,20 +947,20 @@ async function drawSelectedChart(){
   const visibleCount=Math.min(CHART_WINDOW_SIZE,Math.max(0,higherBars.length-chartHistoryOffset));
   const latestHigher=higherBars[Math.max(0,higherBars.length-1-chartHistoryOffset)];
   $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+higherLabel+'</b></span><span class="stat">منبع<b>تجمیع OHLC روزانه</b></span><span class="stat">تعداد کندل<b>'+fmt(visibleCount)+'</b></span><span class="stat">آخرین کندل<b>'+(latestHigher?.time||'—')+'</b></span><span class="stat">روند هفتگی<b>'+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+'</b></span><span class="stat">وضعیت بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">وضعیت صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">تازگی کندل روزانه<b>'+(t.candleFresh?'امروز':'قدیمی')+'</b></span><span class="stat">وضعیت نماد<b>'+(t.tradable?'مجاز':'غیرمجاز')+'</b></span><span class="stat">تأیید روزانه<b>'+(t.finalPass?'کامل':'کامل نیست')+'</b></span><span class="stat">داده ۴۵/۱۵/۵ دقیقه<b>'+(x.intraday?.timeframes?'دریافت شده':'موجود نیست')+'</b></span>';
-  const timeframeLabels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
+  const timeframeLabels=[['240m','۴ ساعت'],['60m','۱ ساعت'],['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
   $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه | '+candleArchiveLabel(x);
   return;
  }
  if(chartTimeframe!=='1d'){
   const frameKey=x.id+'_'+String(x.candles?.at(-1)?.time||'').slice(0,10);
-  if(!x.intraday?.timeframes||!['45m','15m','5m'].every(k=>x.intraday.timeframes[k])||Number(x.intraday.historySessions||0)<20){
-   $('priceChart').innerHTML='<div class="notice">در حال دریافت داده‌های TSETMC برای تایم‌فریم انتخاب‌شده '+({ '45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'…</div>';
+  if(!x.intraday?.timeframes||!['240m','60m','45m','15m','5m'].every(k=>x.intraday.timeframes[k])||Number(x.intraday.historySessions||0)<20){
+   $('priceChart').innerHTML='<div class="notice">در حال دریافت داده‌های TSETMC برای تایم‌فریم انتخاب‌شده '+({ '240m':'۴ ساعت','60m':'۱ ساعت','45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'…</div>';
    await loadIntradayForSelected(x,requestId,true,false);
    if(requestId!==chartRequestId)return;
   }
   renderSelectedIntradayChart(x,chartTimeframe);
   renderIntradayReadout(x);
-  $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'</b></span><span class="stat">تأیید روند<b>'+(x.intraday?.timeframes?.[chartTimeframe]?.pass?'تأیید شد':'تأیید نشد / داده ناکافی')+'</b></span><span class="stat">تعداد کندل<b>'+fmt(x.intraday?.timeframes?.[chartTimeframe]?.candleCount||0)+'</b></span>';
+  $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+({'240m':'۴ ساعت','60m':'۱ ساعت','45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'</b></span><span class="stat">تأیید روند<b>'+(x.intraday?.timeframes?.[chartTimeframe]?.pass?'تأیید شد':'تأیید نشد / داده ناکافی')+'</b></span><span class="stat">تعداد کندل<b>'+fmt(x.intraday?.timeframes?.[chartTimeframe]?.candleCount||0)+'</b></span>';
   $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است | '+candleArchiveLabel(x);
   return;
  }
