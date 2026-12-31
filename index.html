@@ -419,7 +419,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
   }};
   const saved={data,savedAt:Date.now()};
-  intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);writeIntradayArchive(archiveKey,saved);
+  intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
@@ -434,7 +434,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
     }
    }
    x.intraday=restored;
-   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);
+   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
   }else{
    x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
    intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
