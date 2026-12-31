@@ -30,6 +30,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check requests
       - name: Fetch and validate daily OHLCV for all market symbols
         timeout-minutes: 55
+        env:
+          DAILY_CANDLE_WORKERS: "4"
+          TSETMC_PROXY_URL: ${{ secrets.TSETMC_PROXY_URL }}
+          MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
         run: python scripts/publish_tindex_candles.py
       - name: Commit candle cache
         run: |
