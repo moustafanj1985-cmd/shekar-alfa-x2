@@ -185,7 +185,17 @@ export default {
     if (request.method === "GET" && /^[A-Z0-9]{12}$/.test(historyIsin)) {
       if (!env.MARKET_HISTORY) return json({ error: "storage_not_configured" }, 503);
       const value = await env.MARKET_HISTORY.get("candle:" + historyIsin, { type: "json" });
-      return value ? json(value, 200, { "cache-control": "public, max-age=60" }) : json({ error: "not_found", isin: historyIsin }, 404);
+      if (!value) return json({ error: "not_found", isin: historyIsin }, 404);
+      // Normalize records written by earlier collector versions for the frontend's strict daily validator.
+      const candles = Array.isArray(value.candles) ? value.candles : [];
+      const normalized = {
+        ...value,
+        candleCount: Number(value.candleCount) || candles.length,
+        marketDate: value.marketDate || value.latestCandleDate || candles.at(-1)?.time || null,
+        interval: value.interval || "daily",
+        frequencyValidated: value.frequencyValidated === true || Number(value.dataVersion) === 4,
+      };
+      return json(normalized, 200, { "cache-control": "public, max-age=60" });
     }
 
     if (url.pathname === "/health") {
