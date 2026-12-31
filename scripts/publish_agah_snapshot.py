@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fetch public Agah market snapshots and publish same-origin JSON for GitHub Pages."""
+# Rebuild technicalStats after the daily OHLC cache is refreshed; consume the latest validated cache.
 import json
 import os
 import sys
