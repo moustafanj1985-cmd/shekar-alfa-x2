@@ -1,4 +1,5 @@
 const UPSTREAM = "https://cdn.tsetmc.com";
+const MOFID_UPSTREAM = "https://bv.emofid.com/gateway";
 
 // Normalize Arabic/Persian spelling variants for symbol lookup only.
 // Never apply this to InsCode, ISIN, prices, or raw market records.
@@ -31,6 +32,82 @@ function json(body, status = 200, extra = {}) {
   });
 }
 
+function mofidAcceptInfo(serverOffsetMs = 0) {
+  const serverNowMs = BigInt(Math.trunc(Date.now() + serverOffsetMs));
+  return (serverNowMs * 4564567n).toString() + ".3094776426";
+}
+
+async function fetchMofidHistory(isin, days, adjusted) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const upstreamUrl = new URL(MOFID_UPSTREAM + "/quotes/history");
+  upstreamUrl.searchParams.set("symbol", isin);
+  upstreamUrl.searchParams.set("resolution", "1D");
+  upstreamUrl.searchParams.set("from_time", String(nowSeconds - days * 86400));
+  upstreamUrl.searchParams.set("to_time", String(nowSeconds));
+  upstreamUrl.searchParams.set("adjusted", String(adjusted));
+
+  const headers = {
+    "accept": "application/json, text/plain, */*",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+    "referer": "https://bv.emofid.com/market",
+    "origin": "https://bv.emofid.com",
+    "accept-info": mofidAcceptInfo(),
+  };
+
+  let upstream = await fetch(upstreamUrl.toString(), {
+    method: "GET",
+    headers,
+    cf: { cacheTtl: 900, cacheEverything: true },
+    signal: AbortSignal.timeout(20000),
+  });
+
+  // Resync the gateway's clock-derived anti-scrape header once if needed.
+  if (upstream.status === 401) {
+    try {
+      const epochResponse = await fetch(MOFID_UPSTREAM + "/epoch", {
+        headers: {
+          "accept": "text/plain, */*",
+          "referer": "https://bv.emofid.com/market",
+          "origin": "https://bv.emofid.com",
+          "user-agent": headers["user-agent"],
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      const serverMs = Number((await epochResponse.text()).trim());
+      if (epochResponse.ok && Number.isFinite(serverMs)) {
+        headers["accept-info"] = mofidAcceptInfo(serverMs - Date.now());
+        upstream = await fetch(upstreamUrl.toString(), {
+          method: "GET",
+          headers,
+          cf: { cacheTtl: 900, cacheEverything: true },
+          signal: AbortSignal.timeout(20000),
+        });
+      }
+    } catch {
+      // Preserve the original 401 as the useful upstream error below.
+    }
+  }
+
+  const body = await upstream.text();
+  if (!upstream.ok) {
+    throw new Error("Mofid upstream HTTP " + upstream.status + ": " + body.slice(0, 180));
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    throw new Error("Mofid upstream returned non-JSON");
+  }
+  if (!payload || payload.s !== "ok" || !Array.isArray(payload.t)) {
+    throw new Error("Mofid history schema/status invalid: " + JSON.stringify({
+      status: payload?.s,
+      keys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+    }));
+  }
+  return payload;
+}
+
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -52,7 +129,43 @@ export default {
     }
 
     if (url.pathname === "/health") {
-      return json({ ok: true, service: "shekar-tsetmc-proxy", normalization: "Persian-Arabic lookup" });
+      return json({
+        ok: true,
+        service: "shekar-tsetmc-proxy",
+        normalization: "Persian-Arabic lookup",
+        dailyHistoryProvider: "Bourse View OHLC by ISIN",
+      });
+    }
+
+    const history = url.pathname.match(/^\/history\/([A-Z0-9]{12})$/);
+    if (history) {
+      const isin = history[1];
+      const requestedDays = Number(url.searchParams.get("days") || "3650");
+      if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 3650) {
+        return json({ error: "invalid_days", allowed: "1..3650" }, 400);
+      }
+      try {
+        const raw = await fetchMofidHistory(isin, requestedDays, false);
+        let adjusted = null;
+        let adjustedError = null;
+        try {
+          adjusted = await fetchMofidHistory(isin, requestedDays, true);
+        } catch (error) {
+          adjustedError = String(error).slice(0, 220);
+        }
+        return json({
+          isin,
+          source: "Mofid Bourse View quotes/history",
+          raw,
+          adjusted,
+          adjustedError,
+        }, 200, { "cache-control": "public, max-age=900" });
+      } catch (error) {
+        return json({
+          error: "history_upstream_unavailable",
+          detail: String(error).slice(0, 220),
+        }, 502);
+      }
     }
 
     let upstreamUrl;
