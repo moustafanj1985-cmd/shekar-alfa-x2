@@ -154,6 +154,8 @@ const dailyReady = {
     dailyConfirmed:true, intradayComplete:false,
     intradaySessions:{'2026-12-29':'mismatch'},
     timeframes:{
+      '240m':{available:true,pass:true},
+      '60m':{available:true,pass:true},
       '45m':{available:true,pass:true},
       '15m':{available:true,pass:true},
       '5m':{available:true,pass:true}
