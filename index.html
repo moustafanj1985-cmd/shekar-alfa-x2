@@ -265,7 +265,7 @@ function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
  if(!active.length)return [];
  const grouped=new Map();
  for(const t of active){
-  const bucket=Math.floor(t.minute/intervalMinutes)*intervalMinutes;
+  const bucket=540+Math.floor((t.minute-540)/intervalMinutes)*intervalMinutes;
   if(!grouped.has(bucket))grouped.set(bucket,{open:t.price,high:t.price,low:t.price,close:t.price,volume:t.volume,tradeCount:1});
   else{
    const bar=grouped.get(bucket);bar.high=Math.max(bar.high,t.price);bar.low=Math.min(bar.low,t.price);
@@ -373,7 +373,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
   }catch(archiveError){
    const msg='آرشیو روزانه نماد برای تعیین جلسات درون‌روزی بارگذاری نشد: '+String(archiveError?.message||archiveError);
-   x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
+   x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
    if(!quiet)renderIntradayReadout(x);
    return;
   }
@@ -382,7 +382,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  const dailyDate=sessionDates.at(-1)||'';
  if(!dailyDate){
   const msg='آرشیو روزانه نماد بارگذاری شد، اما تاریخ جلسه معتبر در کندل‌ها پیدا نشد.';
-  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
+  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
   if(!quiet)renderIntradayReadout(x);
   return;
  }
@@ -399,7 +399,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  const backendDate=String(x.intraday?.sessionDate||'').slice(0,10);
  if(!force&&x.intraday?.dailyConfirmed===true&&backendDate===dailyDate&&
     Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&
-    backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k])){
+    backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k])){
   if(validArchivedIntraday(x.intraday)){
    const saved={data:x.intraday,savedAt:Date.now()};
    writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
@@ -422,7 +422,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   }
   if(intradayLoading[cacheKey]){
    const reason='مهلت انتظار برای درخواست هم‌زمان تاریخچه درون‌روزی تمام شد.';
-   x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
+   x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
   }else{
    const completed=intradayCache[cacheKey];
    if(completed?.data)x.intraday=completed.data;
@@ -487,7 +487,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   if(previous&&validArchivedIntraday(previous.data)){
    const restored=JSON.parse(JSON.stringify(previous.data));
    restored.archived=true;restored.refreshError=reason;
-   for(const key of ['45m','15m','5m']){
+   for(const key of ['240m','60m','45m','15m','5m']){
     const frame=restored.timeframes?.[key];
     if(frame&&Array.isArray(frame.candles)&&frame.candles.some(b=>b&&!b.partial&&Number(b.close)>0)){
      frame.available=true;frame.archived=true;
@@ -497,7 +497,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    x.intraday=restored;
    const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
   }else{
-   x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
+   x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
    intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
   }
  }
@@ -552,7 +552,7 @@ async function ensureIntradayForScan(x){
  const backendFrames=x.intraday?.timeframes;
  if(!(x.intraday?.dailyConfirmed===true&&String(x.intraday?.sessionDate||'').slice(0,10)===dailyDate&&
       Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&
-      backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k]))){
+      backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k]))){
   await loadIntradayForSelected(x,-1,true,false,historySessions);
  }
  let wait=0;
@@ -587,7 +587,7 @@ async function scanIntradayUniverse(){
    await Promise.allSettled(batch.map(async item=>{
     try{await ensureIntradayForScan(item);}
     catch(error){
-     item.intraday={error:String(error?.message||error),timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:String(error?.message||error)}]))};
+     item.intraday={error:String(error?.message||error),timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:String(error?.message||error)}]))};
     }
    }));
    for(const item of batch){
