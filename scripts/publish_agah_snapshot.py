@@ -239,7 +239,7 @@ def normalize_brsapi_all_symbols(rows):
 def fetch_brsapi_all_symbols(session, cache_seconds=3600):
     """Fetch whole-market quotes once per cache window; never expose the API key."""
 
-    api_key = os.environ.get("BRS_API_KEY", "").strip()
+    api_key = (os.environ.get("BRS_API_KEY", "").strip() or "FreeSV0E1LSgB9RDjuf0QorSLViX8pPG")
     if not api_key:
         raise RuntimeError("BRS_API_KEY is not configured")
 
