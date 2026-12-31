@@ -241,14 +241,36 @@ async function tsetmcJson(url,timeoutMs=15000){
  }
 }
 async function resolveTsetmcInsCode(x){
- const data=await tsetmcJson('https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/'+encodeURIComponent(x.name));
- const rows=Array.isArray(data.instrumentSearch)?data.instrumentSearch:[];
- let exact=rows.filter(r=>tickerKey(r.lVal18AFC)===tickerKey(x.name));
- const isinMatches=exact.filter(r=>String(r.cIsin||'').toUpperCase()===String(x.id||'').toUpperCase());
- if(isinMatches.length)exact=isinMatches;
- const codes=[...new Set(exact.map(r=>String(r.insCode||'')).filter(v=>/^\d+$/.test(v)))];
- if(codes.length!==1)throw new Error('کد معاملاتی TSETMC برای نماد به‌صورت یکتا پیدا نشد');
- return codes[0];
+ const symbol=tickerKey(x.name),isin=String(x.id||'').trim().toUpperCase();
+ const queries=[x.name,isin].filter(Boolean),collected=[];
+ const errors=[];
+ for(const query of queries){
+  try{
+   const data=await tsetmcJson('https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/'+encodeURIComponent(query));
+   const rows=Array.isArray(data.instrumentSearch)?data.instrumentSearch:[];
+   collected.push(...rows);
+  }catch(error){errors.push(String(error?.message||error));}
+ }
+ const unique=new Map();
+ for(const row of collected){
+  const code=String(row.insCode||'').trim();
+  if(/^\d+$/.test(code))unique.set(code,row);
+ }
+ const all=[...unique.values()];
+ const isinMatches=all.filter(row=>String(row.cIsin||'').trim().toUpperCase()===isin);
+ if(isinMatches.length===1)return String(isinMatches[0].insCode);
+ if(isinMatches.length>1){
+  const exact=isinMatches.filter(row=>tickerKey(row.lVal18AFC)===symbol);
+  const codes=[...new Set(exact.map(row=>String(row.insCode)))];
+  if(codes.length===1)return codes[0];
+  throw new Error('برای '+x.name+' چند کد TSETMC با ISIN یکسان برگشت؛ انتخاب خودکار ایمن نیست.');
+ }
+ const exact=all.filter(row=>tickerKey(row.lVal18AFC)===symbol);
+ const exactCodes=[...new Set(exact.map(row=>String(row.insCode)))];
+ if(exactCodes.length===1)return exactCodes[0];
+ if(exactCodes.length>1)throw new Error('نماد '+x.name+' چند کد TSETMC دارد و ISIN '+(isin||'')+' در پاسخ جستجو تطبیق داده نشد.');
+ if(!collected.length&&errors.length)throw new Error('جستجوی مستقیم TSETMC برای '+x.name+' پاسخ نداد: '+errors.join(' | '));
+ throw new Error('TSETMC برای نماد '+x.name+' نتیجه قابل‌تطبیق نداد. ISIN برنامه: '+(isin||'ثبت‌نشده')+'؛ تعداد نتایج جستجو: '+collected.length+'. احتمال مسدودشدن پاسخ API یا تفاوت شناسه وجود دارد.');
 }
 function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
  const byTrade=new Map();
