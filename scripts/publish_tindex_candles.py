@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Publish real daily OHLCV history from TSETMC ChartData.
-
-The previous Tindex route returned weekly-looking bars for some symbols despite
-an interval=daily request. This collector now uses TSETMC's daily ChartData
-endpoint directly and rejects histories whose cadence is not genuinely daily.
-"""
+"""Publish validated raw and adjusted daily OHLCV history from BrsApi Candlestick."""
 import json
 import math
 import os
