@@ -802,14 +802,10 @@ async function drawSelectedChart(){
  if(!candleCacheLoaded[x.id]&&(!x.candles||x.candles.length<20)){
   $('priceChart').innerHTML='<p class="muted">در حال دریافت تاریخچه کندلی '+esc(x.name)+'…</p>';
   try{
-   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   const payload=await response.json();
-   const checked=validateDailyCandlePayload(payload,x.id);
-   if(!checked.ok)throw new Error(checked.reason);
-   candleCache[x.id]=checked.candles;
-   candleCacheLoaded[x.id]=true;
-   x.candles=candleCache[x.id];x.candleSource=payload.source||'TSETMC';x.candleUpdatedAt=payload.fetchedAtUtc||'';
+   let payload=null,checked=null;
+   if(window.X2CandleStore){try{const local=await window.X2CandleStore.get(x.id);if(local&&Array.isArray(local.candles)&&local.candles.length>=20){const v=validateDailyCandlePayload({isin:x.id,marketDate:local.latestDate,candles:local.candles},x.id);if(v.ok){checked=v;payload={source:'حافظه پایدار گوشی',fetchedAtUtc:local.updatedAtUtc};}}}catch(_){}}
+   if(!checked){try{const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);payload=await response.json();checked=validateDailyCandlePayload(payload,x.id);if(!checked.ok)throw new Error(checked.reason);}catch(staticError){const response=await fetch('https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev/central/history/'+encodeURIComponent(x.id),{cache:'no-store'});if(!response.ok)throw staticError;payload=await response.json();checked=validateDailyCandlePayload(payload,x.id);if(!checked.ok)throw new Error(checked.reason);if(window.X2CandleStore)await window.X2CandleStore.merge(x.id,x.name,checked.candles,'Cloudflare');}}
+   candleCache[x.id]=checked.candles;candleCacheLoaded[x.id]=true;x.candles=candleCache[x.id];x.candleSource=payload.source||'TSETMC';x.candleUpdatedAt=payload.fetchedAtUtc||payload.updatedAtUtc||'';
   }catch(error){
    if(requestId!==chartRequestId)return;
    $('priceChart').innerHTML='<p class="warn">تاریخچه این نماد هنوز در مخزن کندل‌ها منتشر نشده است: '+esc(error.message)+'</p>';
