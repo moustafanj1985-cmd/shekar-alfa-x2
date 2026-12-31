@@ -364,7 +364,7 @@ def normalize_symbol(value):
     text = "".join(
         char for char in text
         if unicodedata.category(char) != "Mn"
-        and not ("\\u202a" <= char <= "\\u202e")
+        and not ("\u202a" <= char <= "\u202e")
     )
     return " ".join(text.split())
 
