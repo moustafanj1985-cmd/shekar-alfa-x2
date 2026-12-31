@@ -49,7 +49,7 @@ class MofidDailyCandleTests(unittest.TestCase):
 
     def test_mismatched_arrays_are_rejected(self):
         broken = dict(self.payload)
-        broken["close"] = broken["close"][:-1]
+        broken["c"] = broken["c"][:-1]
         with self.assertRaises(RuntimeError):
             decode_mofid_daily(broken, "2026-12-30", "نماد")
 
