@@ -439,7 +439,7 @@ async function ensureIntradayForScan(x){
   const checked=validateDailyCandlePayload(payload,x.id);
   if(!checked.ok)throw new Error(checked.reason);
   x.candles=checked.candles;
-  x.candleSource=payload.source||'TSETMC';
+  x.candleSource=payload.source||'منبع روزانه';
  }
  if(!x.candles?.length)throw new Error('تاریخچه روزانه موجود نیست');
  const dailyDate=String(x.candles.at(-1)?.time||'').slice(0,10);
@@ -758,7 +758,7 @@ function renderHigherTimeframeChart(x,tf){
  $('priceChart').innerHTML='<div class="muted">نمودار '+label+' | تجمیع کندل‌های واقعی روزانه | آخرین '+fmt(bars.length)+' کندل</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:700px;background:#0d1726;border-radius:9px"><g stroke="#34445c" stroke-dasharray="3 5"><line x1="'+p+'" x2="'+(W-p)+'" y1="'+(H/2)+'" y2="'+(H/2)+'"/></g>'+shapes+ma(20,'#ffd16c')+ma(50,'#72b7ff')+'</svg>'+renderVolumePanel(bars,'حجم معاملات '+label)+'<div class="muted">میانگین متحرک ۲۰ و ۵۰ دوره‌ای؛ هر کندل از OHLC و حجم روزانه همان هفته/ماه ساخته شده است.</div>';
 }
 function validateDailyCandlePayload(payload,expectedIsin){
-  if(!payload||payload.dataVersion!==2||payload.interval!=='daily'||payload.frequencyValidated!==true)
+  if(!payload||![2,3,4].includes(Number(payload.dataVersion))||payload.interval!=='daily'||payload.frequencyValidated!==true)
    return {ok:false,reason:'نسخه یا نوع داده روزانه تأیید نشده است؛ فایل قدیمی/هفتگی رد شد.'};
   if(String(payload.isin||'').toUpperCase()!==String(expectedIsin||'').toUpperCase())
    return {ok:false,reason:'شناسه ISIN فایل کندل با نماد انتخابی یکسان نیست.'};
@@ -826,7 +826,7 @@ async function drawSelectedChart(){
   const latestHigher=higherBars[Math.max(0,higherBars.length-1-chartHistoryOffset)];
   $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+higherLabel+'</b></span><span class="stat">منبع<b>تجمیع OHLC روزانه</b></span><span class="stat">تعداد کندل<b>'+fmt(visibleCount)+'</b></span><span class="stat">آخرین کندل<b>'+(latestHigher?.time||'—')+'</b></span><span class="stat">روند هفتگی<b>'+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+'</b></span><span class="stat">وضعیت بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">وضعیت صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">تازگی کندل روزانه<b>'+(t.candleFresh?'امروز':'قدیمی')+'</b></span><span class="stat">وضعیت نماد<b>'+(t.tradable?'مجاز':'غیرمجاز')+'</b></span><span class="stat">تأیید روزانه<b>'+(t.finalPass?'کامل':'کامل نیست')+'</b></span><span class="stat">داده ۴۵/۱۵/۵ دقیقه<b>'+(x.intraday?.timeframes?'دریافت شده':'موجود نیست')+'</b></span>';
   const timeframeLabels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
-  $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'TSETMC CDN روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه';
+  $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه';
   return;
  }
  if(chartTimeframe!=='1d'){
