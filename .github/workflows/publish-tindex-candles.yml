@@ -33,6 +33,7 @@ jobs:
         env:
           DAILY_CANDLE_WORKERS: "4"
           BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
+          TSETMC_WORKER_URL: https://shekar-alfa-x2.moustafa-nj1985.workers.dev
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
         run: python scripts/publish_tindex_candles.py
       - name: Commit candle cache
