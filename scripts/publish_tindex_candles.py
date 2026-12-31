@@ -478,7 +478,7 @@ def request_mofid_bundle(session, isin):
             response = session.get(
                 url,
                 headers={"Accept": "application/json"},
-                timeout=(8, 35),
+                timeout=(8, 50),
             )
             if response.status_code in (408, 425, 429, 500, 502, 503, 504):
                 raise RuntimeError("transient HTTP " + str(response.status_code))
@@ -668,10 +668,11 @@ def main():
             if result["ok"]:
                 success += 1
                 daily_bars_total += result["bars"]
-                instrument_map[result["isin"]] = {
-                    "symbol": result["symbol"], "insCode": result["insCode"],
-                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
-                }
+                if result["insCode"]:
+                    instrument_map[result["isin"]] = {
+                        "symbol": result["symbol"], "insCode": result["insCode"],
+                        "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                    }
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
             else:
