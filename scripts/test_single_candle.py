@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Read-only single-symbol daily-candle smoke test. Does not write cache files."""
+"""Read-only BrsApi single-symbol daily-candle smoke test. Does not write cache files."""
 import json
 from pathlib import Path
-from publish_tindex_candles import create_session, fetch_symbol_daily
+from publish_tindex_candles import (
+    create_session, request_brsapi_candles, decode_brsapi_daily,
+)
 
 market_data = json.loads(Path("data/market.json").read_text(encoding="utf-8"))
 market_date = market_data.get("marketDate")
@@ -21,16 +23,14 @@ if not market_date:
     raise SystemExit("marketDate missing from data/market.json")
 
 session = create_session()
-ins_code, candles, cadence, provider, _, _ = fetch_symbol_daily(
-    session, "سیسکو", isin, market_date
-)
+payload = request_brsapi_candles(session, "سیسکو", 2)
+candles, cadence = decode_brsapi_daily(payload, "سیسکو", 2, market_date)
 print(json.dumps({
     "test": "single-symbol-read-only",
     "symbol": "سیسکو",
     "isin": isin,
     "marketDate": market_date,
-    "provider": provider,
-    "insCode": ins_code,
+    "provider": "BrsApi-Candlestick-type-2",
     "candleCount": len(candles),
     "firstCandleDate": candles[0]["time"],
     "latestCandleDate": candles[-1]["time"],
