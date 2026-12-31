@@ -122,8 +122,10 @@ const rowClickEnd = source.indexOf("$('connect').addEventListener('click'", rowC
 assert(rowClickStart >= 0 && rowClickEnd > rowClickStart, 'table row click handler missing');
 const rowClickHandler = source.slice(rowClickStart, rowClickEnd);
 assert(rowClickHandler.includes("$('chartSymbol').value=id") &&
-       rowClickHandler.includes('drawSelectedChart()'),
-  'clicking a result must open that symbol in the detail chart');
+       rowClickHandler.includes("$('chartSearch').value=x.name") &&
+       rowClickHandler.includes('refreshSelectedIntraday(x)') &&
+       rowClickHandler.includes("$('symbolDetail').scrollIntoView"),
+  'clicking a result must select the symbol, refresh its intraday detail, and scroll to the chart');
 for (const destructive of ["$('industryFilter').value=", "$('symbolFilter').value=", "$('query').value=", 'render()']) {
   assert(!rowClickHandler.includes(destructive),
     'opening a result must not change screener filters or rerender the result list: ' + destructive);
