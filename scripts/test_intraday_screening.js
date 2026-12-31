@@ -95,8 +95,11 @@ assert(scanFunction.includes('const historySessions=20') &&
        scanFunction.includes('loadIntradayForSelected(x,-1,true,false,historySessions)'),
   'scenario 5: intraday scan must reuse fresh server candles before browser fallback');
 assert(source.includes('backendDate===dailyDate') &&
-       source.includes("backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k])"),
+       source.includes("backendFrames&&['240m','60m','45m','15m','5m'].every(k=>backendFrames[k])"),
   'scenario 6: server intraday data must match the selected symbol daily candle date');
+assert(source.includes('data-timeframe="60m"') && source.includes('data-timeframe="240m"') &&
+       source.includes('for(const interval of [240,60,45,15,5])'),
+  'scenario 7: 1-hour and 4-hour charts must be built from real intraday trades');
 const emptyFn = new Function('intradayState','esc','fmt','instruments','intradayReportSummary',
   extractFunction('emptyReportMessage') + '; return emptyReportMessage("intraday");');
 const emptyRow = emptyFn({lastReport:{totalMarket:743,technicalOpportunities:10,intradayChecked:10,
