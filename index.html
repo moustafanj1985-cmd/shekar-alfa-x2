@@ -242,13 +242,14 @@ async function tsetmcJson(url,timeoutMs=15000){
 }
 async function resolveTsetmcInsCode(x){
  const symbol=tickerKey(x.name),isin=String(x.id||'').trim().toUpperCase();
- const queries=[x.name,isin].filter(Boolean),collected=[];
+ const queries=[x.name,isin].filter(Boolean),collected=[],isinQueryRows=[];
  const errors=[];
  for(const query of queries){
   try{
    const data=await tsetmcJson('https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/'+encodeURIComponent(query));
    const rows=Array.isArray(data.instrumentSearch)?data.instrumentSearch:[];
    collected.push(...rows);
+   if(isin&&query===isin)isinQueryRows.push(...rows);
   }catch(error){errors.push(String(error?.message||error));}
  }
  const unique=new Map();
@@ -265,10 +266,19 @@ async function resolveTsetmcInsCode(x){
   if(codes.length===1)return codes[0];
   throw new Error('برای '+x.name+' چند کد TSETMC با ISIN یکسان برگشت؛ انتخاب خودکار ایمن نیست.');
  }
+ // Some TSETMC search responses expose the listing/group ISIN in the search match,
+ // while cIsin is blank or carries a different series identifier. Prefer a unique
+ // exact ticker returned by searching the supplied ISIN itself.
+ const isinQueryExact=isinQueryRows.filter(row=>tickerKey(row.lVal18AFC)===symbol&&/^\d+$/.test(String(row.insCode||'')));
+ const isinQueryCodes=[...new Set(isinQueryExact.map(row=>String(row.insCode)))];
+ if(isinQueryCodes.length===1)return isinQueryCodes[0];
  const exact=all.filter(row=>tickerKey(row.lVal18AFC)===symbol);
  const exactCodes=[...new Set(exact.map(row=>String(row.insCode)))];
  if(exactCodes.length===1)return exactCodes[0];
- if(exactCodes.length>1)throw new Error('نماد '+x.name+' چند کد TSETMC دارد و ISIN '+(isin||'')+' در پاسخ جستجو تطبیق داده نشد.');
+ if(exactCodes.length>1){
+  const candidates=exact.map(row=>({insCode:String(row.insCode),cIsin:String(row.cIsin||''),symbol:String(row.lVal18AFC||''),name:String(row.lVal30||'')}));
+  throw new Error('نماد '+x.name+' چند کد TSETMC دارد و ISIN '+(isin||'')+' تطبیق مستقیم نداشت. کاندیداها: '+JSON.stringify(candidates));
+ }
  if(!collected.length&&errors.length)throw new Error('جستجوی مستقیم TSETMC برای '+x.name+' پاسخ نداد: '+errors.join(' | '));
  throw new Error('TSETMC برای نماد '+x.name+' نتیجه قابل‌تطبیق نداد. ISIN برنامه: '+(isin||'ثبت‌نشده')+'؛ تعداد نتایج جستجو: '+collected.length+'. احتمال مسدودشدن پاسخ API یا تفاوت شناسه وجود دارد.');
 }
