@@ -15,10 +15,8 @@ from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-import requests
+from curl_cffi import requests
 from candle_validation import validate_daily_cache_payload
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 MARKET_FILE = Path("data/market.json")
 CANDLE_DIR = Path("data/candles")
@@ -54,15 +52,47 @@ SECTOR_INDEX_SLUGS = [
 
 
 def create_session():
-    retry = Retry(
-        total=1, connect=1, read=1, backoff_factor=0.4,
-        status_forcelist=(429, 500, 502, 503, 504),
-        allowed_methods=("GET",), raise_on_status=False,
-    )
-    session = requests.Session()
-    session.mount("https://", HTTPAdapter(max_retries=retry))
+    """Use a browser-impersonating TLS client for TSETMC's CDN."""
+    session = requests.Session(impersonate="chrome")
     session.headers.update(HEADERS)
+    proxy_url = os.environ.get("TSETMC_PROXY_URL", "").strip() or os.environ.get("MARKET_PROXY_URL", "").strip()
+    if proxy_url:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(proxy_url)
+        if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.netloc:
+            raise RuntimeError("TSETMC_PROXY_URL / MARKET_PROXY_URL is not a valid supported proxy URL")
+        session.proxies.update({"http": proxy_url, "https": proxy_url})
+        print("TSETMC_PROXY_CONFIGURED: true", flush=True)
+    else:
+        print("TSETMC_PROXY_CONFIGURED: false (direct connection)", flush=True)
     return session
+
+
+def request_with_retry(session, url, headers=None):
+    """Retry transient CDN/network failures with bounded exponential backoff."""
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            response = session.get(url, headers=headers, timeout=(10, 25))
+            if response.status_code in (408, 425, 429, 500, 502, 503, 504):
+                raise RuntimeError("transient HTTP " + str(response.status_code))
+            response.raise_for_status()
+            return response
+        except Exception as exc:
+            last_error = exc
+            if attempt < 3:
+                delay = 1.5 * attempt
+                print(
+                    "TSETMC_RETRY attempt={}/3 delay={}s error={}".format(
+                        attempt, delay, type(exc).__name__
+                    ), flush=True
+                )
+                time.sleep(delay)
+    raise RuntimeError(
+        "TSETMC request failed after 3 attempts: {}: {}".format(
+            type(last_error).__name__, str(last_error)[:180]
+        )
+    ) from last_error
 
 
 def parse_date(value):
@@ -198,7 +228,7 @@ def decode_tsetmc_daily(payload, market_date):
 
 def resolve_ins_code(session, symbol, isin):
     search_url = BASE + "/Instrument/GetInstrumentSearch/" + quote(str(symbol), safe="")
-    search = session.get(search_url, timeout=TIMEOUT)
+    search = request_with_retry(session, search_url)
     search.raise_for_status()
     matches = (search.json() or {}).get("instrumentSearch") or []
     exact = [
@@ -224,7 +254,7 @@ def fetch_daily_payload(session, ins_code, market_date):
     )
     for label, url in endpoints:
         try:
-            response = session.get(url, timeout=TIMEOUT)
+            response = request_with_retry(session, url)
             response.raise_for_status()
             candles, cadence = decode_tsetmc_daily(response.json(), market_date)
             return candles, cadence, label
@@ -287,6 +317,7 @@ def main():
         except Exception:
             instrument_map = {}
     success, failed, insufficient_history, skipped, total = 0, [], [], 0, 0
+    stale_cache = []
     daily_bars_total, median_gaps = 0, []
     pending = []
     worker_local = threading.local()
@@ -366,7 +397,7 @@ def main():
 
     # Bounded parallelism reduces the full-market refresh wall time while
     # retaining per-symbol validation, retries, and atomic cache replacement.
-    max_workers = max(4, min(12, int(os.environ.get('DAILY_CANDLE_WORKERS', '10'))))
+    max_workers = max(2, min(6, int(os.environ.get('DAILY_CANDLE_WORKERS', '4'))))
     completed = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(fetch_and_store, item) for item in pending]
@@ -388,6 +419,19 @@ def main():
                     "isin": result["isin"], "symbol": result["symbol"],
                     "error": result["error"],
                 })
+                # Preserve and explicitly report a still-valid prior cache when
+                # the upstream source is temporarily unreachable.
+                cached_path = CANDLE_DIR / (result["isin"] + ".json")
+                if _valid_daily_file(cached_path, result["isin"], market_date, min_count=3):
+                    try:
+                        cached_payload = json.loads(cached_path.read_text(encoding="utf-8"))
+                        stale_cache.append({
+                            "isin": result["isin"], "symbol": result["symbol"],
+                            "cacheMarketDate": cached_payload.get("marketDate"),
+                            "latestCandleDate": cached_payload.get("latestCandleDate"),
+                        })
+                    except Exception:
+                        pass
             if completed % 25 == 0 or completed == len(pending):
                 INSTRUMENT_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
                 temp_map = INSTRUMENT_MAP_FILE.with_suffix(".json.tmp")
@@ -424,7 +468,7 @@ def main():
         encoded = quote(slug, safe="")
         url = f"https://tindex.app/_data/indicators/{encoded}/history/?range=6m&lang=en"
         try:
-            response = session.get(url, headers={"Referer": "https://tindex.app/en/indicators/tse-sectors/"}, timeout=TIMEOUT)
+            response = request_with_retry(session, url, headers={"Referer": "https://tindex.app/en/indicators/tse-sectors/"})
             response.raise_for_status()
             result = response.json()
             if not result.get("success") or not (result.get("data") or {}).get("points"):
@@ -477,6 +521,10 @@ def main():
         ),
         "failedCount": len(failed),
         "insufficientHistoryCount": len(insufficient_history),
+        "staleCacheCount": len(stale_cache),
+        "staleCache": stale_cache[:100],
+        "freshCoveragePercent": round((success / total) * 100, 1) if total else 0,
+        "degraded": bool(stale_cache) or bool(failed),
         "insufficientHistory": insufficient_history[:100], "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
         "indexHistoryCount": len(market_indices) + len(sector_indices),
@@ -490,10 +538,18 @@ def main():
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
     eligible_total = total - len(insufficient_history)
-    if eligible_total > 0 and success < max(1, int(eligible_total * 0.70)):
+    usable_with_recent_cache = success + len(stale_cache)
+    required_coverage = max(1, int(eligible_total * 0.70)) if eligible_total else 0
+    if eligible_total > 0 and usable_with_recent_cache < required_coverage:
         raise RuntimeError(
-            f"Only {success}/{eligible_total} symbols with sufficient history "
-            "received validated daily OHLC history"
+            f"Only {success} fresh + {len(stale_cache)} recent cached / "
+            f"{eligible_total} symbols have usable validated daily OHLC history"
+        )
+    if stale_cache:
+        print(
+            "DEGRADED_CACHE_FALLBACK: fresh={} recent_cached={} total_usable={}".format(
+                success, len(stale_cache), usable_with_recent_cache
+            ), flush=True
         )
 
 
