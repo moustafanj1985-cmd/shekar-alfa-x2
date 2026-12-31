@@ -345,8 +345,35 @@ function writeIntradayArchive(key,item){
  }catch(_){}
 }
 async function loadIntradayForSelected(x,requestId,quiet=false,force=false,historySessions=20){
- const dailyDate=String(x.candles?.at(-1)?.time||'').slice(0,10);
- if(!dailyDate){if(!quiet)renderIntradayReadout(x);return}
+ // Always hydrate and validate the symbol's daily archive before deriving session dates.
+ // Some market payloads omit per-symbol candles; without this step the intraday loop can run with zero sessions.
+ if(!Array.isArray(x.candles)||x.candles.length<20){
+  try{
+   const archiveResponse=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
+   if(!archiveResponse.ok)throw new Error('HTTP '+archiveResponse.status);
+   const archivePayload=await archiveResponse.json();
+   const archiveCheck=validateDailyCandlePayload(archivePayload,x.id);
+   if(!archiveCheck.ok)throw new Error(archiveCheck.reason);
+   x.candles=archiveCheck.candles;
+   x.candleSource=archivePayload.source||'آرشیو کندل روزانه';
+   x.candleUpdatedAt=archivePayload.fetchedAtUtc||'';
+   x.candleFreshness=archiveCheck.freshness||null;
+   candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
+  }catch(archiveError){
+   const msg='آرشیو روزانه نماد برای تعیین جلسات درون‌روزی بارگذاری نشد: '+String(archiveError?.message||archiveError);
+   x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
+   if(!quiet)renderIntradayReadout(x);
+   return;
+  }
+ }
+ const sessionDates=[...new Set((x.candles||[]).map(c=>String(c?.time||'').slice(0,10)).filter(d=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d)))].sort();
+ const dailyDate=sessionDates.at(-1)||'';
+ if(!dailyDate){
+  const msg='آرشیو روزانه نماد بارگذاری شد، اما تاریخ جلسه معتبر در کندل‌ها پیدا نشد.';
+  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
+  if(!quiet)renderIntradayReadout(x);
+  return;
+ }
  historySessions=Math.max(1,Math.min(30,Number(historySessions)||20));
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const archiveKey=x.id+'_h'+historySessions;
