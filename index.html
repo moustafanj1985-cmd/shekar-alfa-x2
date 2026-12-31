@@ -790,9 +790,18 @@ function validateDailyCandlePayload(payload,expectedIsin){
    if(!Number.isFinite(median)||median>4.5||recent<minimumRecent)
    return {ok:false,reason:'تناوب داده روزانه نیست؛ احتمالاً فایل هفتگی یا ناقص است.'};
   const marketDate=Date.parse(String(payload.marketDate||'')+'T00:00:00Z'),latest=parsed.at(-1);
-  if(!Number.isFinite(marketDate)||latest>marketDate||marketDate-latest>4*dayMs)
-   return {ok:false,reason:'آخرین کندل قدیمی یا جلوتر از تاریخ بازار است.'};
-  return {ok:true,candles};
+  if(!Number.isFinite(marketDate)||latest>marketDate)
+   return {ok:false,reason:'تاریخ بازار نامعتبر است یا آخرین کندل جلوتر از تاریخ بازار قرار دارد.'};
+  const ageDays=Math.max(0,Math.floor((marketDate-latest)/dayMs));
+  return {ok:true,candles,freshness:{marketDate:String(payload.marketDate),latestDate:dates.at(-1),ageDays,stale:ageDays>4}};
+}
+function candleArchiveLabel(x){
+ const latest=String(x?.candles?.at(-1)?.time||'').slice(0,10);
+ if(!latest)return 'آرشیو کندل خالی است';
+ const latestMs=Date.parse(latest+'T00:00:00Z');
+ const now=new Date(),todayMs=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate());
+ const ageDays=Number.isFinite(latestMs)?Math.max(0,Math.floor((todayMs-latestMs)/86400000)):null;
+ return 'آخرین کندل آرشیو: '+latest+(ageDays!==null&&ageDays>4?' | '+fmt(ageDays)+' روز تقویمی از آخرین کندل گذشته؛ داده قبلی حفظ شده و کندل مصنوعی ساخته نشده':'');
 }
 async function drawSelectedChart(){
  const requestId=++chartRequestId;
@@ -809,11 +818,21 @@ async function drawSelectedChart(){
    if(!checked.ok)throw new Error(checked.reason);
    candleCache[x.id]=checked.candles;
    candleCacheLoaded[x.id]=true;
-   x.candles=candleCache[x.id];x.candleSource=payload.source||'TSETMC';x.candleUpdatedAt=payload.fetchedAtUtc||'';
+   x.candles=candleCache[x.id];x.candleSource=payload.source||'آرشیو کندل';x.candleUpdatedAt=payload.fetchedAtUtc||'';x.candleFreshness=checked.freshness||null;
   }catch(error){
    if(requestId!==chartRequestId)return;
-   $('priceChart').innerHTML='<p class="warn">تاریخچه این نماد هنوز در مخزن کندل‌ها منتشر نشده است: '+esc(error.message)+'</p>';
-   $('indicatorReadout').innerHTML='';return;
+   const fallback=Array.isArray(x.candles)?x.candles.filter(c=>{
+    if(!c||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.time||'')))return false;
+    const v=['open','high','low','close'].map(k=>Number(c[k]));
+    return v.every(n=>Number.isFinite(n)&&n>0)&&Number(c.low)<=Math.min(Number(c.open),Number(c.close))&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Number(c.high);
+   }):[];
+   if(fallback.length>=3){
+    x.candles=fallback;candleCache[x.id]=fallback;candleCacheLoaded[x.id]=true;
+    x.candleSource=x.candleSource||'آرشیو قبلی market.json';
+   }else{
+    $('priceChart').innerHTML='<p class="warn">کندل قابل‌نمایش در آرشیو پیدا نشد: '+esc(error.message)+'</p>';
+    $('indicatorReadout').innerHTML='';return;
+   }
   }
  }else if(candleCacheLoaded[x.id]){x.candles=candleCache[x.id]||[]}
  if(requestId!==chartRequestId)return;
@@ -826,7 +845,7 @@ async function drawSelectedChart(){
   const latestHigher=higherBars[Math.max(0,higherBars.length-1-chartHistoryOffset)];
   $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+higherLabel+'</b></span><span class="stat">منبع<b>تجمیع OHLC روزانه</b></span><span class="stat">تعداد کندل<b>'+fmt(visibleCount)+'</b></span><span class="stat">آخرین کندل<b>'+(latestHigher?.time||'—')+'</b></span><span class="stat">روند هفتگی<b>'+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+'</b></span><span class="stat">وضعیت بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">وضعیت صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">تازگی کندل روزانه<b>'+(t.candleFresh?'امروز':'قدیمی')+'</b></span><span class="stat">وضعیت نماد<b>'+(t.tradable?'مجاز':'غیرمجاز')+'</b></span><span class="stat">تأیید روزانه<b>'+(t.finalPass?'کامل':'کامل نیست')+'</b></span><span class="stat">داده ۴۵/۱۵/۵ دقیقه<b>'+(x.intraday?.timeframes?'دریافت شده':'موجود نیست')+'</b></span>';
   const timeframeLabels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
-  $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه';
+  $('chartSummary').textContent='تعداد کندل: '+fmt(visibleCount)+' | آخرین کندل: '+(latestHigher?.time||'—')+' | منبع: تجمیع OHLC روزانه از '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل روزانه: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | حمایت و مقاومت: محاسبه‌شده بر مبنای روزانه | '+candleArchiveLabel(x);
   return;
  }
  if(chartTimeframe!=='1d'){
@@ -839,7 +858,7 @@ async function drawSelectedChart(){
   renderSelectedIntradayChart(x,chartTimeframe);
   renderIntradayReadout(x);
   $('indicatorReadout').innerHTML='<span class="stat">تایم‌فریم فعال<b>'+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+'</b></span><span class="stat">تأیید روند<b>'+(x.intraday?.timeframes?.[chartTimeframe]?.pass?'تأیید شد':'تأیید نشد / داده ناکافی')+'</b></span><span class="stat">تعداد کندل<b>'+fmt(x.intraday?.timeframes?.[chartTimeframe]?.candleCount||0)+'</b></span>';
-  $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است.';
+  $('chartSummary').textContent='نماد: '+x.name+' | نمودار '+({'45m':'۴۵ دقیقه','15m':'۱۵ دقیقه','5m':'۵ دقیقه'}[chartTimeframe])+' | تاریخچه روزانه و حمایت/مقاومت روزانه در بخش پایین حفظ شده است | '+candleArchiveLabel(x);
   return;
  }
  if(!x.candles||x.candles.length<3){$('priceChart').innerHTML='<p class="warn">برای '+esc(x.name)+' هنوز حداقل ۳ کندل روزانه معتبر دریافت نشده؛ تاریخچه نماد کوتاه یا ناکافی است.</p>';$('indicatorReadout').innerHTML='';const sr0=x.supportResistance||{};$('srReadout').innerHTML=sr0.available?'سطوح محاسبه‌شده در جدول زیر موجودند.':'<span class=warn>'+esc(sr0.reason||'داده کافی برای محاسبه حمایت و مقاومت وجود ندارد.')+'</span>';return}
@@ -869,7 +888,7 @@ async function drawSelectedChart(){
  const weeklyPriceBars=aggregateDailyCandlesToHigher(x.candles,'1w');
  $('srReadout').innerHTML+=renderPriceAction(weeklyPriceBars,x,'هفتگی');
  $('indicatorReadout').innerHTML='<span class="stat">RSI(14)<b>'+fmt(t.rsi14)+'</b></span><span class="stat">MACD<b>'+(t.macd===undefined?'—':Number(t.macd).toFixed(2))+'</b></span><span class="stat">Signal<b>'+(t.macdSignal===undefined?'—':Number(t.macdSignal).toFixed(2))+'</b></span><span class="stat">MA20<b>'+fmt(t.sma20)+'</b></span><span class="stat">MA50<b>'+fmt(t.sma50)+'</b></span><span class="stat">ADX(14)<b>'+fmt(t.adx14)+'</b></span><span class="stat">حجم نسبی ۳۰روزه<b>'+fmt(t.relativeVolume30)+'×</b></span><span class="stat">امتیاز تکنیکال<b>'+fmt(t.score)+'/100</b></span><span class="stat">روند بازار<b>'+esc(t.marketContext?.regime||'داده ناکافی')+'</b></span><span class="stat">تأیید صنعت<b>'+(t.industryPass?'مساعد':'نامساعد/نامشخص')+'</b></span><span class="stat">قدرت نسبی صنعت ۵روزه<b>'+fmt(t.industryContext?.relativeStrength5dPct)+'٪</b></span><span class="stat">شکست سقف ۲۰روزه<b>'+(t.breakout20?'بله':'خیر')+'</b></span><span class="stat">وضعیت پولبک<b>'+(t.pullbackStatus==='ready'?'آماده بررسی':t.pullbackStatus==='watch'?'زیر نظر':t.pullbackStatus==='invalid'?'شکست کف ساختاری':t.pullbackStatus==='unavailable'?'داده ناکافی':'تشکیل نشده')+'</b></span><span class="stat">عمق اصلاح<b>'+fmt(t.pullbackDepthPct)+'٪</b></span><span class="stat">دلیل وضعیت پولبک<b>'+esc(t.pullbackReason||'—')+'</b></span>';
- $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | منبع: '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست');
+ $('chartSummary').textContent='تعداد کندل: '+cs.length+' | آخرین کندل: '+cs[cs.length-1].time+' | منبع: '+(x.candleSource||'منبع روزانه')+' | هفتگی: '+(t.weeklyTrendPass?'صعودی':'تأییدنشده')+' | بازار: '+(t.marketContext?.regime||'داده ناکافی')+' | صنعت: '+(t.industryPass?'مساعد':'نامساعد/نامشخص')+' | کندل: '+(t.candleFresh?'امروز':'قدیمی')+' | وضعیت: '+(t.tradable?'مجاز':'غیرمجاز')+' | '+(t.finalPass?'تأیید روزانه':'تأیید روزانه کامل نیست')+' | ۴۵/۱۵/۵ دقیقه: '+(x.intraday?.timeframes?timeframeLabels.map(([k,l])=>l+': '+(x.intraday.timeframes[k]?.pass?'تأیید':'رد/داده ناکافی')).join('، '):'داده موجود نیست')+' | '+candleArchiveLabel(x);
  renderIntradayReadout(x);
 
 }
