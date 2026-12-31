@@ -272,11 +272,18 @@ function aggregateTsetmcTicks(ticks,date,intervalMinutes,sessionClosed=false){
  }
  return bars;
 }
-function analyzeBrowserIntraday(allBars,interval){
+function analyzeBrowserIntraday(allBars,interval,lastDailyDate,currentDate){
  const bars=(allBars||[]).filter(b=>!b.partial&&Number(b.open)>0&&Number(b.high)>0&&Number(b.low)>0&&Number(b.close)>0);
  const minimum=interval==='45m'?4:interval==='15m'?9:5;
- if(bars.length<minimum)return {available:false,pass:false,candleCount:bars.length,reason:'کندل کامل کافی برای '+interval+' دریافت نشد؛ موجود: '+bars.length};
- const closes=bars.map(b=>Number(b.close)),last=bars[bars.length-1],prev=bars[bars.length-2];
+ const last=bars.at(-1)||null,prev=bars.at(-2)||null;
+ const lastSessionDate=last?String(last.time||'').slice(0,10):null;
+ const freshForLastSession=Boolean(lastSessionDate&&lastDailyDate&&lastSessionDate===lastDailyDate);
+ const hasCurrentSessionData=Boolean(lastSessionDate&&currentDate&&lastSessionDate===currentDate);
+ const freshnessStatus=!last?'no-data':hasCurrentSessionData?'current-session':freshForLastSession?'last-daily-session':'older-than-last-daily-session';
+ const base={available:bars.length>0,pass:false,candleCount:bars.length,lastTime:last?.time||null,lastSessionDate,lastClose:last?Number(last.close):null,freshForLastSession,hasCurrentSessionData,freshnessStatus,candles:allBars||[]};
+ if(!last)return {...base,reason:'هیچ کندل کامل معتبری دریافت نشد.'};
+ if(bars.length<minimum)return {...base,reason:'آخرین کندل معتبر حفظ شد، اما برای سیگنال '+interval+' حداقل '+minimum+' کندل لازم است؛ موجود: '+bars.length};
+ const closes=bars.map(b=>Number(b.close));
  const period=interval==='15m'?9:5,average=closes.slice(-period).reduce((a,b)=>a+b,0)/period;
  const bullish=Number(last.close)>Number(last.open);
  let passed=false,reason='';
@@ -291,7 +298,7 @@ function analyzeBrowserIntraday(allBars,interval){
   passed=bullish&&(breakout||(closes.at(-1)>average&&closes.at(-1)>closes.at(-2)));
   reason=passed?'تریگر ۵ دقیقه‌ای فعال است':'تریگر ورود ۵ دقیقه‌ای فعال نشده';
  }
- return {available:true,pass:passed,candleCount:bars.length,lastTime:last.time,lastClose:closes.at(-1),smaShort:average,bullishCandle:bullish,reason,candles:allBars};
+ return {...base,pass:passed,smaShort:average,bullishCandle:bullish,reason};
 }
 function renderIntradayReadout(x){
  const labels=[['45m','۴۵ دقیقه'],['15m','۱۵ دقیقه'],['5m','۵ دقیقه']];
@@ -300,7 +307,8 @@ function renderIntradayReadout(x){
  const volumeCheck=x.intraday.intradayComplete===true?'تطبیق حجم جلسات بسته‌شده: تأیید شد':'تطبیق حجم جلسات بسته‌شده: '+esc(Object.entries(x.intraday.intradaySessions||{}).map(([d,v])=>d+' '+v).join(' | ')||'تأیید نشده');
  const frameStatus=labels.map(([key,label])=>{
   const v=frames[key],state=!v||!v.available?'داده در دسترس نیست':v.pass?'تأیید شد':'تأیید نشد';
-  return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(v?.reason||'')+'</small></span>';
+  const freshness=!v||!v.available?'':v.hasCurrentSessionData?'داده جلسه جاری':v.freshForLastSession?'آخرین داده جلسه روزانه ('+String(v.lastSessionDate||'')+')':'قدیمی‌تر از آخرین کندل روزانه ('+String(v.lastSessionDate||'')+')';
+  return '<span class="stat">'+label+'<b class="'+(v?.pass?'ok':v?.available?'warn':'muted')+'">'+state+'</b><small>'+esc(freshness)+'</small><small>'+esc(v?.reason||'')+'</small></span>';
  }).join('');
  const behavior=labels.map(([key,label])=>{
   const v=frames[key],bars=(v?.candles||[]).filter(b=>!b.partial);
@@ -386,16 +394,16 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   }
   for(const key of Object.keys(allBars))allBars[key].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
   if(!totalTicks)throw new Error('برای '+dates.length+' جلسه گذشته ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
-  const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
-   '45m':analyzeBrowserIntraday(allBars['45m'],'45m'),
-   '15m':analyzeBrowserIntraday(allBars['15m'],'15m'),
-   '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
+  const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,lastDailyDate:dailyDate,currentDate:tehranDate,sessionStatus:'آخرین کندل معتبر حفظ می‌شود؛ تازگی داده مستقل از وجود کندل سنجیده می‌شود',intradayComplete:true,timeframes:{
+   '45m':analyzeBrowserIntraday(allBars['45m'],'45m',dailyDate,tehranDate),
+   '15m':analyzeBrowserIntraday(allBars['15m'],'15m',dailyDate,tehranDate),
+   '5m':analyzeBrowserIntraday(allBars['5m'],'5m',dailyDate,tehranDate)
   }};
   intradayCache[cacheKey]={data,savedAt:Date.now()};
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
-  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
+  x.intraday={dailyConfirmed:true,historySessions,intradayComplete:false,error:reason,timeframes:Object.fromEntries(['45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0,lastTime:null,lastSessionDate:null,freshForLastSession:false,hasCurrentSessionData:false,freshnessStatus:'no-data',candles:[]}]))};
   intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
  }
  delete intradayLoading[cacheKey];
