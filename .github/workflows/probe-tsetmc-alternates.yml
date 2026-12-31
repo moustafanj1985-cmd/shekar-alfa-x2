@@ -16,10 +16,12 @@ jobs:
     steps:
       - name: Probe public market-data gateways
         shell: bash
+        env:
+          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
         run: |
           python -m pip install --disable-pip-version-check -q curl_cffi
           python - <<'PY'
-          import json, time
+          import json, time, os
           from urllib.parse import quote
           from curl_cffi import requests
 
@@ -35,7 +37,7 @@ jobs:
               ("webgw_search", "https://webgw.tse.ir/InstrumentProvider/api/v1/Instrument/InstrumentShortcut/fa?SimpleSearchText=" + quote("سیسکو", safe="") + "&PageNumber=1&PageSize=10"),
               ("webgw_history", "https://webgw.tse.ir/InstrumentProvider/api/v1/History/Archive/fa?InstrumentId=IRO1SSCO0001"),
               ("webgw_marketwatch", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa"),
-              ("brsapi_candles", "https://Api.BrsApi.ir/Tsetmc/Candlestick.php?key=FreeSV0E1LSgB9RDjuf0QorSLViX8pPG&type=2&l18=" + quote("سیسکو", safe="")),
+              ("brsapi_candles", "https://Api.BrsApi.ir/Tsetmc/Candlestick.php?key=" + quote(os.environ.get("BRS_API_KEY", ""), safe="") + "&type=2&l18=" + quote("سیسکو", safe="")),
           ]
           s = requests.Session(impersonate="chrome")
           s.headers.update(headers)
