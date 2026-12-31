@@ -1,4 +1,4 @@
-name: Publish daily TSETMC OHLC cache
+name: Publish daily OHLC cache
 on:
   workflow_dispatch:
   push:
@@ -31,8 +31,7 @@ jobs:
       - name: Fetch and validate daily OHLCV for all market symbols
         timeout-minutes: 55
         env:
-          DAILY_CANDLE_WORKERS: "4"
-          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
+          DAILY_CANDLE_WORKERS: "2"
           TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
         run: python scripts/publish_tindex_candles.py
@@ -44,11 +43,11 @@ jobs:
           if git diff --cached --quiet; then
             echo "Candle cache unchanged."
           else
-            git commit -m "Update validated daily TSETMC OHLCV cache"
+            git commit -m "Update validated daily OHLCV cache"
             for attempt in 1 2 3; do
               git pull --rebase origin main
               if git push origin main; then
-                echo "Daily TSETMC OHLC cache published."
+                echo "Daily OHLC cache published."
                 exit 0
               fi
               echo "Push attempt $attempt failed; retrying."
