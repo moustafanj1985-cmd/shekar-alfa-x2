@@ -97,7 +97,7 @@ button{white-space:normal}
 <button type="button" data-timeframe="15m" aria-label="۱۵ دقیقه">۱۵د</button>
 <button type="button" data-timeframe="5m" aria-label="۵ دقیقه">۵د</button>
 </div>
-<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">ساخت آرشیو درون‌روزی کل نمادها</button><span id="archiveAllStatus" class="muted" aria-live="polite">برای جمع‌آوری تاریخچه همه نمادها، دکمه را اجرا کن.</span></div>
+<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">سطح ۱: آخرین جلسه کل بازار</button><button type="button" id="archiveDeepIntraday">سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی</button><span id="archiveAllStatus" class="muted" aria-live="polite">سطح ۱ برای همه نمادها؛ سطح ۲ با غربال نامزدها و ۵ جلسه؛ سطح ۳ فقط برای تأییدهای جدی.</span></div>
 <div class="history-strip" id="chartHistoryControls">
 <button type="button" id="chartLatest" aria-label="رفتن به آخرین کندل‌ها" title="آخرین کندل‌ها">↻</button>
 <small id="chartHistoryStatus" class="muted" aria-live="polite"></small>
@@ -571,7 +571,7 @@ function getIntradayScanCandidates(){
  return instruments.filter(x=>isTechnicalDiscovery(x))
   .sort((a,b)=>opportunityMetrics(b).score-opportunityMetrics(a).score);
 }
-async function ensureIntradayForScan(x){
+async function ensureIntradayForScan(x,historySessions=5){
  if(!x.candles||x.candles.length<20){
   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
   if(!response.ok)throw new Error('تاریخچه روزانه دریافت نشد؛ HTTP '+response.status);
@@ -584,7 +584,7 @@ async function ensureIntradayForScan(x){
  if(!x.candles?.length)throw new Error('تاریخچه روزانه موجود نیست');
  const dailyDate=String(x.candles.at(-1)?.time||'').slice(0,10);
  if(!dailyDate)throw new Error('تاریخ آخرین کندل روزانه نامعتبر است');
- const historySessions=20;
+ historySessions=Math.max(1,Math.min(30,Number(historySessions)||5));
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const backendFrames=x.intraday?.timeframes;
  if(!(x.intraday?.dailyConfirmed===true&&String(x.intraday?.sessionDate||'').slice(0,10)===dailyDate&&
