@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only TSETMC public daily-candle smoke test for one symbol. Does not write cache files."""
+"""Read-only daily OHLC smoke test for one symbol. Does not write cache files."""
 import json
 from pathlib import Path
 from publish_tindex_candles import create_session, fetch_symbol_daily, normalize_symbol
@@ -33,19 +33,24 @@ if not market_date:
     raise SystemExit("marketDate missing from data/market.json")
 
 session = create_session()
-ins_code, candles, cadence, provider, _, _ = fetch_symbol_daily(
+ins_code, candles, cadence, provider, adjusted_candles, adjusted_error = fetch_symbol_daily(
     session, "سیسکو", isin, market_date
 )
+if len(candles) < 3 or len(adjusted_candles) < 3:
+    raise SystemExit(f"Insufficient raw/adjusted daily candles: raw={len(candles)} adjusted={len(adjusted_candles)} error={adjusted_error}")
 print(json.dumps({
     "test": "single-symbol-read-only",
     "symbol": "سیسکو",
     "isin": isin,
-    "insCode": ins_code,
+    "provider": provider,
     "marketDate": market_date,
     "provider": provider,
+    "rawCandleCount": len(candles),
+    "adjustedCandleCount": len(adjusted_candles),
     "candleCount": len(candles),
     "firstCandleDate": candles[0]["time"],
     "latestCandleDate": candles[-1]["time"],
     "cadence": cadence,
+    "adjustedError": adjusted_error,
     "validDaily": True
 }, ensure_ascii=False))
