@@ -1,11 +1,6 @@
 name: Deploy TSETMC API Worker
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "cloudflare/tsetmc-proxy.js"
-      - ".github/workflows/deploy-tsetmc-worker.yml"
 permissions:
   contents: read
 concurrency:
