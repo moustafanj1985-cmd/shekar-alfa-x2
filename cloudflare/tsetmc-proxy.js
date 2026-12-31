@@ -1,5 +1,22 @@
 const UPSTREAM = "https://cdn.tsetmc.com";
 
+// Normalize Arabic/Persian spelling variants for symbol lookup only.
+// Never apply this to InsCode, ISIN, prices, or raw market records.
+function normalizePersian(value) {
+  return String(value || "")
+    .normalize("NFC")
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[ۀة]/g, "ه")
+    .replace(/[أإٱ]/g, "ا")
+    .replace(/ـ/g, "")
+    .replace(/[\\u064B-\\u065F\\u0670]/g, "")
+    .replace(/\\u200c/g, "")
+    .replace(/[\\u200e\\u200f\\u202a-\\u202e]/g, "")
+    .replace(/\\s+/g, " ")
+    .trim();
+}
+
 function json(body, status = 200, extra = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -35,7 +52,7 @@ export default {
     }
 
     if (url.pathname === "/health") {
-      return json({ ok: true, service: "restricted-tsetmc-proxy" });
+      return json({ ok: true, service: "shekar-tsetmc-proxy", normalization: "Persian-Arabic lookup" });
     }
 
     let upstreamUrl;
@@ -45,7 +62,7 @@ export default {
     const chart = url.pathname.match(/^\/chart\/(\d+)\/D$/);
 
     if (search) {
-      const symbol = decodeURIComponent(search[1]).trim();
+      const symbol = normalizePersian(decodeURIComponent(search[1]));
       if (!symbol || symbol.length > 40) {
         return json({ error: "invalid_symbol" }, 400);
       }
