@@ -38,11 +38,14 @@ jobs:
               ("webgw_history", "https://webgw.tse.ir/InstrumentProvider/api/v1/History/Archive/fa?InstrumentId=IRO1SSCO0001"),
               ("webgw_marketwatch", "https://webgw.tse.ir/InstrumentProvider/api/v1/MarketWatch/MarketWatchCash/fa"),
               ("brsapi_candles", "https://Api.BrsApi.ir/Tsetmc/Candlestick.php?key=" + quote(os.environ.get("BRS_API_KEY", ""), safe="") + "&type=2&l18=" + quote("سیسکو", safe="")),
+              ("mofid_history", "https://bv.emofid.com/gateway/quotes/history?symbol=IRO1SSCO0001&resolution=1D&from_time=" + str(int(time.time())-90*86400) + "&to_time=" + str(int(time.time())) + "&adjusted=true"),
           ]
           s = requests.Session(impersonate="chrome")
           s.headers.update(headers)
           for name, url in tests:
               started = time.monotonic()
+              if name == "mofid_history":
+                  s.headers.update({"accept-info": str(int(time.time() * 1000) * 4564567) + ".3094776426"})
               try:
                   r = s.get(url, timeout=(8, 18))
                   elapsed = round(time.monotonic() - started, 2)
