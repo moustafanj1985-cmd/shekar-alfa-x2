@@ -361,6 +361,10 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  if(!force&&x.intraday?.dailyConfirmed===true&&backendDate===dailyDate&&
     Number(x.intraday?.historySessions||x.intraday?.daysRequested||0)>=historySessions&&
     backendFrames&&['45m','15m','5m'].every(k=>backendFrames[k])){
+  if(validArchivedIntraday(x.intraday)){
+   const saved={data:x.intraday,savedAt:Date.now()};
+   writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);
+  }
   if(!quiet)renderIntradayReadout(x);
   return;
  }
