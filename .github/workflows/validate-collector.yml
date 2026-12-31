@@ -23,6 +23,8 @@ jobs:
         run: python scripts/test_security.py
       - name: Test BrsApi AllSymbols adapter
         run: python scripts/test_brsapi_adapter.py
+      - name: Test BrsApi raw and adjusted daily candle adapter
+        run: python scripts/test_brsapi_candles.py
       - name: Test daily and intraday candle integrity
         run: python scripts/test_candle_integrity.py
       - name: Test intraday screening and entry gating
