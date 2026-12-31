@@ -6,6 +6,7 @@ import os
 import statistics
 import time
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, date, timedelta
 from pathlib import Path
@@ -351,7 +352,21 @@ def decode_brsapi_daily(payload, symbol, candle_type, market_date):
 
 
 def normalize_symbol(value):
-    return str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    """Normalize Arabic/Persian spelling variants for symbol matching only."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    replacements = {
+        "ي": "ی", "ى": "ی", "ك": "ک",
+        "ۀ": "ه", "ة": "ه", "أ": "ا", "إ": "ا", "ٱ": "ا",
+        "ـ": "", "\u200c": "", "\u200e": "", "\u200f": "",
+    }
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+    text = "".join(
+        char for char in text
+        if unicodedata.category(char) != "Mn"
+        and not ("\u202a" <= char <= "\u202e")
+    )
+    return " ".join(text.split())
 
 
 def resolve_tsetmc_ins_code(session, symbol, expected_isin=None):
