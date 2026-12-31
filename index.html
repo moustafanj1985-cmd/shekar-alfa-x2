@@ -97,7 +97,7 @@ button{white-space:normal}
 <button type="button" data-timeframe="15m" aria-label="۱۵ دقیقه">۱۵د</button>
 <button type="button" data-timeframe="5m" aria-label="۵ دقیقه">۵د</button>
 </div>
-<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">سطح ۱: آخرین جلسه کل بازار</button><button type="button" id="archiveMidIntraday">سطح ۲: پنج جلسه نامزدها</button><button type="button" id="archiveDeepIntraday">سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی</button><span id="archiveAllStatus" class="muted" aria-live="polite">سطح ۱: آخرین جلسه همه نمادها؛ سطح ۲: پنج جلسه نامزدهای اولیه بر پایه داده روزانه/تابلو؛ سطح ۳: بیست جلسه نامزدهای تأییدشده درون‌روزی.</span></div>
+<div class="row" style="margin-top:8px"><button type="button" id="archiveAllIntraday">سطح ۱: آخرین جلسه کل بازار</button><button type="button" id="archiveMidIntraday">سطح ۲: پنج جلسه نامزدها</button><button type="button" id="archiveDeepIntraday">تحلیل تکمیلی: دریافت تاریخچه ۳۰ جلسه نامزدهای جدی</button><span id="archiveAllStatus" class="muted" aria-live="polite">سطح ۱: آخرین جلسه همه نمادها؛ سطح ۲: پنج جلسه نامزدهای اولیه بر پایه داده روزانه/تابلو؛ سطح ۳: سی جلسه نامزدهای تأییدشده درون‌روزی؛ فقط با اجرای دستی.</span></div>
 <div class="history-strip" id="chartHistoryControls">
 <button type="button" id="chartLatest" aria-label="رفتن به آخرین کندل‌ها" title="آخرین کندل‌ها">↻</button>
 <small id="chartHistoryStatus" class="muted" aria-live="polite"></small>
@@ -650,16 +650,16 @@ async function archiveIntradayDeepCandidates(){
  if(!queue.length){status.textContent='هنوز نامزد تأییدشده هم‌زمان در ۴۵ و ۱۵ دقیقه نداریم؛ ابتدا غربال چندتایم‌فریمی را اجرا کن.';return;}
  fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف تکمیل تاریخچه عمیق';
  let done=0,ok=0,failed=0;
- status.textContent='سطح ۳: تکمیل ۲۰ جلسه برای '+queue.length+' نامزد جدی؛ صفحه را باز نگه دار.';
+ status.textContent='تحلیل تکمیلی: دریافت/تکمیل ۳۰ جلسه واقعی برای '+queue.length+' نامزد جدی؛ فقط نمادهای تأییدشده؛ صفحه را باز نگه دار.';
  try{
   for(const x of queue){
    if(fullMarketArchiveStop)break;
-   try{await ensureIntradayForScan(x,20);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   try{await ensureIntradayForScan(x,30);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
    done++;status.textContent='سطح ۳: '+done+' از '+queue.length+' | تکمیل‌شده: '+ok+' | خطا: '+failed;
    await new Promise(resolve=>setTimeout(resolve,done%3===0?900:400));
   }
  }finally{
-  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='سطح ۳: تاریخچه ۲۰ جلسه نامزدهای جدی';
+  fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='تحلیل تکمیلی: دریافت تاریخچه ۳۰ جلسه نامزدهای جدی';
   status.textContent+=(done===queue.length?' | تکمیل تاریخچه عمیق تمام شد.':' | تکمیل تاریخچه عمیق متوقف شد.')+' آرشیو در IndexedDB مرورگر باقی می‌ماند.';
  }
 }
