@@ -349,7 +349,8 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  if(!dailyDate){if(!quiet)renderIntradayReadout(x);return}
  historySessions=Math.max(1,Math.min(30,Number(historySessions)||20));
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
- const archived=readIntradayArchive(cacheKey);
+ const archiveKey=x.id+'_h'+historySessions;
+ const archived=readIntradayArchive(cacheKey)||readIntradayArchive(archiveKey);
  if(archived&&validArchivedIntraday(archived.data)){
   intradayCache[cacheKey]=archived;
   if(!validArchivedIntraday(x.intraday))x.intraday=archived.data;
@@ -418,7 +419,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
   }};
   const saved={data,savedAt:Date.now()};
-  intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);
+  intradayCache[cacheKey]=saved;writeIntradayArchive(cacheKey,saved);writeIntradayArchive(archiveKey,saved);writeIntradayArchive(archiveKey,saved);
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
