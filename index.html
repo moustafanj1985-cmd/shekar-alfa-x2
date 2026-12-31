@@ -591,6 +591,15 @@ function hasIntradaySessionCoverage(x,historySessions){
  const known=new Set([...(Array.isArray(data.sessionDates)?data.sessionDates:[]),...Object.values(frames).flatMap(frame=>(frame?.candles||[]).map(c=>String(c?.time||'').slice(0,10)))]);
  return target.every(d=>known.has(d));
 }
+function intradaySessionCandleCounts(x){
+ const targetDate=String(x?.candles?.at(-1)?.time||'').slice(0,10);
+ const frames=x?.intraday?.timeframes||{};
+ const counts={};
+ for(const key of ['240m','60m','45m','15m','5m']){
+  counts[key]=(frames[key]?.candles||[]).filter(c=>String(c?.time||'').slice(0,10)===targetDate&&!c.partial&&Number(c.close)>0).length;
+ }
+ return {date:targetDate,counts,total:Object.values(counts).reduce((a,b)=>a+b,0)};
+}
 async function ensureIntradayForScan(x,historySessions=5){
  if(!x.candles||x.candles.length<20){
   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
@@ -616,6 +625,7 @@ async function ensureIntradayForScan(x,historySessions=5){
  while(intradayLoading[cacheKey]&&wait<240){await new Promise(resolve=>setTimeout(resolve,250));wait++;}
  if(intradayLoading[cacheKey])throw new Error('مهلت انتظار دریافت کندل درون‌روزی تمام شد');
  if(!x.intraday?.timeframes)throw new Error('پاسخ تایم‌فریم‌های درون‌روزی ثبت نشد');
+ return intradaySessionCandleCounts(x);
 }
 async function archiveIntradayWholeMarket(){
  const button=$('archiveAllIntraday'),status=$('archiveAllStatus');
@@ -623,18 +633,23 @@ async function archiveIntradayWholeMarket(){
  if(!instruments.length){status.textContent='ابتدا داده بازار را دریافت کن.';return;}
  fullMarketArchiveRunning=true;fullMarketArchiveStop=false;button.textContent='توقف آرشیوسازی سطح ۱';
  const queue=instruments.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fa'));
- let done=0,ok=0,failed=0;
- status.textContent='سطح ۱: دریافت فقط آخرین جلسه برای '+queue.length+' نماد؛ درخواست‌ها مستقیماً از مرورگر گوشی به TSETMC می‌روند.';
+ let done=0,ok=0,failed=0,totalCandles=0,alreadyHad=0,byTf={'240m':0,'60m':0,'45m':0,'15m':0,'5m':0};
+ status.textContent='سطح ۱: بررسی آرشیو موجود هر نماد و دریافت فقط آخرین جلسه ناقص/ذخیره‌نشده برای '+queue.length+' نماد؛ درخواست‌ها مستقیماً از مرورگر گوشی به TSETMC می‌روند.';
  try{
   for(const x of queue){
    if(fullMarketArchiveStop)break;
-   try{await ensureIntradayForScan(x,1);ok++;}catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
-   done++;status.textContent='سطح ۱ کل بازار: '+done+' از '+queue.length+' | موفق: '+ok+' | خطا/بدون داده: '+failed+(fullMarketArchiveStop?' | توقف در حال انجام':'');
+   try{
+    const stats=await ensureIntradayForScan(x,1);ok++;
+    totalCandles+=stats.total;
+    for(const key of Object.keys(byTf))byTf[key]+=stats.counts[key]||0;
+    if(stats.total>0)alreadyHad++;
+   }catch(error){failed++;x.intraday={...(x.intraday||{}),error:String(error?.message||error)};}
+   done++;status.textContent='سطح ۱: '+done+' از '+queue.length+' نماد | دارای کندل جلسه آخر: '+alreadyHad+' | مجموع کندل‌های معتبر جلسه آخر: '+totalCandles+' | خطا/بدون داده: '+failed+' | ۵دقیقه: '+byTf['5m']+'، ۱۵دقیقه: '+byTf['15m']+'، ۴۵دقیقه: '+byTf['45m']+'، ۱ساعته: '+byTf['60m']+'، ۴ساعته: '+byTf['240m']+(fullMarketArchiveStop?' | توقف در حال انجام':'');
    await new Promise(resolve=>setTimeout(resolve,done%5===0?700:250));
   }
  }finally{
   fullMarketArchiveRunning=false;fullMarketArchiveStop=false;button.textContent='سطح ۱: آخرین جلسه کل بازار';
-  status.textContent+=(done===queue.length?' | سطح ۱ تمام شد.':' | اجرای سطح ۱ متوقف شد.')+' داده‌های دریافت‌شده در IndexedDB همین مرورگر ذخیره می‌شوند.';
+  status.textContent+=(done===queue.length?' | سطح ۱ تمام شد.':' | اجرای سطح ۱ متوقف شد.')+' | جمع کندل‌های جلسه آخر: '+totalCandles+' (۵دقیقه '+byTf['5m']+'، ۱۵دقیقه '+byTf['15m']+'، ۴۵دقیقه '+byTf['45m']+'، ۱ساعته '+byTf['60m']+'، ۴ساعته '+byTf['240m']+') | داده‌های دریافت‌شده در IndexedDB همین مرورگر ذخیره می‌شوند.';
  }
 }
 async function archiveIntradayMidCandidates(){
