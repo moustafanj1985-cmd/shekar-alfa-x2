@@ -1,13 +1,8 @@
-name: Single-symbol daily candle smoke test
+name: Single-symbol Mofid daily OHLC smoke test
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/test_single_candle.py"
-      - "scripts/publish_tindex_candles.py"
-      - "scripts/candle_validation.py"
-      - ".github/workflows/test-single-candle.yml"
-      - "data/market.json"
+  workflow_run:
+    workflows: ["Deploy TSETMC API Worker"]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,26 +11,25 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
-      - name: Verify dedicated TSETMC Worker health
+      - name: Verify deployed Mofid market-data Worker health
         env:
           TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --max-time 20 "$TSETMC_WORKER_URL/health" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True, d; print("Worker health: OK")'
-      - name: Fetch and validate سیسکو only from public TSETMC via Cloudflare Worker (read-only)
+      - name: Fetch and validate raw and adjusted سیسکو OHLC via deployed Worker (read-only)
         timeout-minutes: 5
         env:
           TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev

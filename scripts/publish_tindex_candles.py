@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish validated raw and adjusted daily OHLCV history from BrsApi Candlestick."""
+"""Publish validated raw and adjusted daily OHLCV history from the Cloudflare market-data Worker."""
 import json
 import math
 import os
@@ -28,7 +28,9 @@ _brsapi_rate_lock = threading.Lock()
 _brsapi_last_request = 0.0
 PAUSE_SECONDS = 0.05
 TIMEOUT = (4, 12)
-DATA_VERSION = 3
+DATA_VERSION = 4
+SOURCE_RAW = "Mofid Bourse View quotes/history adjusted=false"
+SOURCE_ADJUSTED = "Mofid Bourse View quotes/history adjusted=true"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
@@ -54,11 +56,11 @@ SECTOR_INDEX_SLUGS = [
 
 
 def create_session():
-    """Use a browser-impersonating TLS client for TSETMC's CDN."""
+    """Use a browser-impersonating TLS client for upstream and Worker requests."""
     session = requests.Session(impersonate="chrome")
     session.headers.update(HEADERS)
     # A Cloudflare Worker is an HTTP API gateway, not an HTTP CONNECT proxy.
-    # Route only the two supported TSETMC endpoints through its explicit paths.
+    # Daily OHLC history is fetched through /history/{ISIN}; legacy TSETMC paths remain explicit.
     worker_url = os.environ.get("TSETMC_WORKER_URL", "").strip()
     if worker_url:
         from urllib.parse import urlsplit
@@ -254,6 +256,71 @@ def decode_tsetmc_daily(payload, market_date):
     return candles[-1300:], cadence
 
 
+
+def decode_mofid_daily(payload, market_date, symbol, adjusted=False):
+    """Decode and validate Mofid Bourse View's daily OHLCV arrays."""
+    if not isinstance(payload, dict) or payload.get("s") != "ok":
+        raise RuntimeError("Mofid history returned an invalid status for " + symbol)
+    keys = ("t", "o", "h", "l", "c", "v", "val")
+    arrays = [payload.get(key) for key in keys]
+    if any(not isinstance(values, list) for values in arrays):
+        raise RuntimeError("Mofid history is missing daily OHLCV arrays for " + symbol)
+    lengths = {len(values) for values in arrays}
+    if len(lengths) != 1 or not lengths or next(iter(lengths)) == 0:
+        raise RuntimeError("Mofid history arrays are empty or have mismatched lengths for " + symbol)
+
+    from zoneinfo import ZoneInfo
+    tehran = ZoneInfo("Asia/Tehran")
+    candles = []
+    for index in range(len(arrays[0])):
+        try:
+            timestamp = float(arrays[0][index])
+            op, hi, lo, close = (float(arrays[i][index]) for i in range(1, 5))
+            volume = float(arrays[5][index] or 0)
+            value = float(arrays[6][index] or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(v) for v in (timestamp, op, hi, lo, close, volume, value)):
+            continue
+        if timestamp <= 0 or min(op, hi, lo, close) <= 0 or volume < 0 or value < 0:
+            continue
+        if lo > min(op, close) or hi < max(op, close) or lo > hi:
+            continue
+        day = datetime.fromtimestamp(timestamp, timezone.utc).astimezone(tehran).date().isoformat()
+        candles.append({
+            "time": day, "open": op, "high": hi, "low": lo, "close": close,
+            "volume": volume, "value": value, "partial": False,
+        })
+
+    candles.sort(key=lambda item: item["time"])
+    deduped = {item["time"]: item for item in candles}
+    candles = list(deduped.values())
+    if not candles:
+        raise RuntimeError("Mofid history has no valid OHLC rows for " + symbol)
+
+    latest = datetime.strptime(candles[-1]["time"], "%Y-%m-%d").date()
+    target = datetime.strptime(market_date, "%Y-%m-%d").date()
+    age = (target - latest).days
+    if age < 0:
+        raise RuntimeError("Mofid candle date is in the future for " + symbol)
+    if age > 4:
+        raise RuntimeError("Mofid latest candle is older than 4 calendar days for " + symbol)
+
+    try:
+        now = datetime.now(tehran)
+        if candles[-1]["time"] == market_date and (now.hour * 60 + now.minute) < 12 * 60 + 30:
+            candles[-1]["partial"] = True
+    except Exception:
+        pass
+
+    ok, reason, cadence = validate_daily_cadence(candles)
+    if not ok:
+        label = "adjusted" if adjusted else "raw"
+        raise RuntimeError(f"Mofid {label} daily cadence invalid for {symbol}: " +
+                           json.dumps(cadence, ensure_ascii=False) + " (" + reason + ")")
+    return candles[-1300:], cadence
+
+
 def jalali_to_iso(value):
     """Convert BrsApi Jalali YYYY-MM-DD dates to Gregorian ISO dates."""
     text = str(value or "").strip().replace("/", "-")
@@ -398,21 +465,72 @@ def resolve_tsetmc_ins_code(session, symbol, expected_isin=None):
     return str(exact[0]["insCode"])
 
 
+
+def request_mofid_bundle(session, isin):
+    """Fetch raw and adjusted daily OHLCV through the Cloudflare Worker."""
+    worker_base = getattr(session, "tsetmc_worker_url", "")
+    if not worker_base:
+        raise RuntimeError("TSETMC_WORKER_URL must point to the Cloudflare market-data Worker")
+    url = worker_base + "/history/" + quote(isin, safe="") + "?days=3650"
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            response = session.get(
+                url,
+                headers={"Accept": "application/json"},
+                timeout=(8, 50),
+            )
+            if response.status_code in (408, 425, 429, 500, 502, 503, 504):
+                raise RuntimeError("transient HTTP " + str(response.status_code))
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or payload.get("isin") != isin:
+                raise RuntimeError("Mofid Worker returned a mismatched ISIN or unknown schema")
+            if payload.get("source") != "Mofid Bourse View quotes/history":
+                raise RuntimeError("Mofid Worker source marker is missing")
+            if not isinstance(payload.get("raw"), dict):
+                raise RuntimeError("Mofid Worker response is missing raw daily candles")
+            return payload
+        except Exception as exc:
+            last_error = exc
+            if attempt < 3:
+                delay = 1.5 * attempt
+                print("MOFID_RETRY attempt={}/3 delay={}s error={}".format(
+                    attempt, delay, type(exc).__name__
+                ), flush=True)
+                time.sleep(delay)
+    raise RuntimeError(
+        "Mofid history request failed after 3 attempts: {}: {}".format(
+            type(last_error).__name__, str(last_error)[:180]
+        )
+    ) from last_error
+
+
 def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
-    """Fetch validated daily OHLCV directly from TSETMC; no third-party API key."""
-    ins_code = str(cached_ins_code or "").strip()
-    if not ins_code.isdigit():
-        ins_code = resolve_tsetmc_ins_code(session, symbol, isin)
-    url = f"https://cdn.tsetmc.com/api/ClosingPrice/GetChartData/{ins_code}/D"
-    response = request_with_retry(session, url)
-    candles, cadence = decode_tsetmc_daily(response.json(), market_date)
-    return ins_code, candles[-1300:], cadence, "TSETMC-GetChartData-D", [], None
+    """Fetch validated raw and adjusted daily OHLCV by ISIN via the Cloudflare Worker."""
+    bundle = request_mofid_bundle(session, isin)
+    candles, cadence = decode_mofid_daily(
+        bundle["raw"], market_date, symbol, adjusted=False
+    )
+    adjusted_candles = []
+    adjusted_error = bundle.get("adjustedError")
+    if isinstance(bundle.get("adjusted"), dict):
+        try:
+            adjusted_candles, _ = decode_mofid_daily(
+                bundle["adjusted"], market_date, symbol, adjusted=True
+            )
+        except Exception as exc:
+            adjusted_error = str(exc)[:220]
+    elif not adjusted_error:
+        adjusted_error = "Mofid Worker did not return adjusted candles"
+
+    return None, candles[-1300:], cadence, "Mofid-BourseView-OHLC", adjusted_candles, adjusted_error
 
 
 def _valid_daily_file(path, isin, market_date, min_count=3):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != "TSETMC GetChartData resolution=D":
+        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != SOURCE_RAW:
             return False
         valid, _ = validate_daily_cache_payload(
             payload, expected_isin=isin, market_date=market_date,
@@ -472,7 +590,9 @@ def main():
                 cache_valid = (
                     cache_valid
                     and cached.get("dataVersion") == DATA_VERSION
-                    and cached.get("source") == "TSETMC GetChartData resolution=D"
+                    and cached.get("source") == SOURCE_RAW
+                    and cached.get("adjustedSource") == SOURCE_ADJUSTED
+                    and int(cached.get("adjustedCandleCount") or 0) >= 3
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
                     success += 1
@@ -507,12 +627,13 @@ def main():
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": "TSETMC GetChartData resolution=D",
-                "adjustedSource": None,
+                "source": SOURCE_RAW,
+                "adjustedSource": SOURCE_ADJUSTED if adjusted_candles else None,
                 "adjustedCandleCount": len(adjusted_candles),
                 "adjustedCandles": adjusted_candles,
                 "adjustedError": adjusted_error,
-                "interval": "daily", "historyRange": "all-available",
+                "interval": "daily", "historyRange": "up-to-3650-calendar-days",
+                "provider": "Mofid Bourse View OHLC by ISIN",
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
                 "candleCount": len(candles), "candles": candles,
@@ -547,10 +668,11 @@ def main():
             if result["ok"]:
                 success += 1
                 daily_bars_total += result["bars"]
-                instrument_map[result["isin"]] = {
-                    "symbol": result["symbol"], "insCode": result["insCode"],
-                    "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
-                }
+                if result["insCode"]:
+                    instrument_map[result["isin"]] = {
+                        "symbol": result["symbol"], "insCode": result["insCode"],
+                        "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+                    }
                 if result["medianGap"] is not None:
                     median_gaps.append(float(result["medianGap"]))
             else:
@@ -632,7 +754,7 @@ def main():
         "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "TSETMC public GetChartData resolution=D",
+        "source": "Mofid Bourse View public quotes/history OHLC by ISIN",
         "marketSymbols": len(market), "attempted": total,
         "successfulSymbols": success,
         "symbolsWith3PlusValidDailyCandles": sum(
