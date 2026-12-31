@@ -426,7 +426,10 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
  historySessions=Math.max(1,Math.min(30,Number(historySessions)||20));
  const cacheKey=x.id+'_'+dailyDate+'_h'+historySessions;
  const archiveKey=x.id+'_h'+historySessions;
- const archived=(await readIntradayArchive(cacheKey))||(await readIntradayArchive(archiveKey));
+ const incrementalKey=x.id+'_incremental';
+ const legacyKeys=[cacheKey,incrementalKey,archiveKey,x.id+'_h30',x.id+'_h20',x.id+'_h5',x.id+'_h1'];
+ let archived=null;
+ for(const key of [...new Set(legacyKeys)]){archived=await readIntradayArchive(key);if(archived)break;}
  if(archived&&validArchivedIntraday(archived.data)){
   intradayCache[cacheKey]=archived;
   if(!validArchivedIntraday(x.intraday))x.intraday=archived.data;
@@ -475,9 +478,17 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
   const tehranDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(tehranNow);
   const tehranParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(tehranNow);
   const tehranMinute=Number(tehranParts.find(p=>p.type==='hour')?.value||0)*60+Number(tehranParts.find(p=>p.type==='minute')?.value||0);
-  const dates=[...new Set((x.candles||[]).map(c=>String(c.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-historySessions);
+  const targetDates=[...new Set((x.candles||[]).map(c=>String(c.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-historySessions);
+  const priorData=previous?.data;
+  const priorFrames=priorData?.timeframes||{};
+  const priorSessionDates=Array.isArray(priorData?.sessionDates)?priorData.sessionDates:[];
+  const inferredSessionDates=Object.values(priorFrames).flatMap(frame=>(frame?.candles||[]).map(c=>String(c?.time||'').slice(0,10))).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d));
+  const archivedSessionDates=new Set([...priorSessionDates,...inferredSessionDates]);
+  const dates=targetDates.filter(d=>!archivedSessionDates.has(d));
   const allBars={'240m':[],'60m':[],'45m':[],'15m':[],'5m':[]};
-  const routeDiagnostics=[];let totalTicks=0,daysWithTrades=0,source='TSETMC تاریخچه معاملات چندجلسه‌ای';
+  for(const key of Object.keys(allBars))allBars[key].push(...(priorFrames[key]?.candles||[]).filter(c=>c&&!c.partial&&Number(c.close)>0));
+  const routeDiagnostics=[];let totalTicks=0,daysWithTrades=0,source='TSETMC تاریخچه معاملات افزایشی';
+  const newlyFetchedDates=[];
   const fetchRows=async(url,key)=>{
    try{
     const response=await tsetmcJson(url);
@@ -499,7 +510,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    if(!ticks.length)ticks=await fetchRows('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/false','tradeHistory');
    if(!ticks.length)ticks=await fetchRows('https://cdn.tsetmc.com/api/Trade/GetTradeHistory/'+insCode+'/'+dateKey+'/true','tradeHistory');
    if(ticks.length){
-    daysWithTrades++;totalTicks+=ticks.length;
+    newlyFetchedDates.push(date);daysWithTrades++;totalTicks+=ticks.length;
     for(const interval of [240,60,45,15,5]){
      const key=interval+'m';
      allBars[key].push(...aggregateTsetmcTicks(ticks,date,interval,sessionClosed));
@@ -508,8 +519,10 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    if(di<dates.length-1)await new Promise(resolve=>setTimeout(resolve,120));
   }
   for(const key of Object.keys(allBars))allBars[key].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
-  if(!totalTicks)throw new Error('برای '+dates.length+' جلسه گذشته ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
-  const data={dailyConfirmed:true,insCode,tickCount:totalTicks,daysRequested:dates.length,daysWithTrades,historySessions,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
+  const hasPriorBars=Object.values(allBars).some(bars=>bars.length>0);
+  if(!totalTicks&&!hasPriorBars)throw new Error('برای '+dates.length+' جلسه جدید ردیف معاملاتی دریافت نشد. جزئیات مسیرها: '+routeDiagnostics.slice(-8).join(' | '));
+  const mergedSessionDates=[...new Set([...archivedSessionDates,...newlyFetchedDates])].sort();
+  const data={dailyConfirmed:true,insCode,tickCount:Number(priorData?.tickCount||0)+totalTicks,daysRequested:targetDates.length,daysWithTrades:mergedSessionDates.length,historySessions,sessionDates:mergedSessionDates,source,sessionDate:dailyDate,sessionStatus:'تاریخچه چندجلسه‌ای افزایشی؛ کندل‌های ناتمام حذف می‌شوند',timeframes:{
    '240m':analyzeBrowserIntraday(allBars['240m'],'240m'),
    '60m':analyzeBrowserIntraday(allBars['60m'],'60m'),
    '45m':analyzeBrowserIntraday(allBars['45m'],'45m'),
@@ -517,7 +530,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
    '5m':analyzeBrowserIntraday(allBars['5m'],'5m')
   }};
   const saved={data,savedAt:Date.now()};
-  intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);
+  intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);await writeIntradayArchive(incrementalKey,saved);
   x.intraday=data;
  }catch(error){
   const reason=String(error?.message||error);
@@ -532,7 +545,7 @@ async function loadIntradayForSelected(x,requestId,quiet=false,force=false,histo
     }
    }
    x.intraday=restored;
-   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);
+   const saved={data:restored,savedAt:Date.now()};intradayCache[cacheKey]=saved;await writeIntradayArchive(cacheKey,saved);await writeIntradayArchive(archiveKey,saved);await writeIntradayArchive(incrementalKey,saved);
   }else{
    x.intraday={dailyConfirmed:true,historySessions,refreshError:reason,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason,candleCount:0}]))};
    intradayCache[cacheKey]={data:x.intraday,savedAt:Date.now()};
