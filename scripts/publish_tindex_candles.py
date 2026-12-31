@@ -56,25 +56,51 @@ def create_session():
     """Use a browser-impersonating TLS client for TSETMC's CDN."""
     session = requests.Session(impersonate="chrome")
     session.headers.update(HEADERS)
-    proxy_url = os.environ.get("TSETMC_PROXY_URL", "").strip() or os.environ.get("MARKET_PROXY_URL", "").strip()
-    if proxy_url:
+    # A Cloudflare Worker is an HTTP API gateway, not an HTTP CONNECT proxy.
+    # Route only the two supported TSETMC endpoints through its explicit paths.
+    worker_url = os.environ.get("TSETMC_WORKER_URL", "").strip()
+    if worker_url:
         from urllib.parse import urlsplit
-        parsed = urlsplit(proxy_url)
-        if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.netloc:
-            raise RuntimeError("TSETMC_PROXY_URL / MARKET_PROXY_URL is not a valid supported proxy URL")
-        session.proxies.update({"http": proxy_url, "https": proxy_url})
-        print("TSETMC_PROXY_CONFIGURED: true", flush=True)
+        parsed = urlsplit(worker_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise RuntimeError("TSETMC_WORKER_URL must be an absolute HTTP(S) URL")
+        session.tsetmc_worker_url = worker_url.rstrip("/")
+        print("TSETMC_WORKER_CONFIGURED: true", flush=True)
     else:
-        print("TSETMC_PROXY_CONFIGURED: false (direct connection)", flush=True)
+        proxy_url = os.environ.get("TSETMC_PROXY_URL", "").strip() or os.environ.get("MARKET_PROXY_URL", "").strip()
+        if proxy_url:
+            from urllib.parse import urlsplit
+            parsed = urlsplit(proxy_url)
+            if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.netloc:
+                raise RuntimeError("TSETMC_PROXY_URL / MARKET_PROXY_URL is not a valid supported proxy URL")
+            session.proxies.update({"http": proxy_url, "https": proxy_url})
+            print("TSETMC_PROXY_CONFIGURED: true (HTTP proxy)", flush=True)
+        else:
+            print("TSETMC_PROXY_CONFIGURED: false (direct connection)", flush=True)
     return session
 
 
 def request_with_retry(session, url, headers=None):
     """Retry transient CDN/network failures with bounded exponential backoff."""
     last_error = None
+    request_url = url
+    worker_base = getattr(session, "tsetmc_worker_url", "")
+    if worker_base:
+        from urllib.parse import unquote, urlsplit
+        parsed_url = urlsplit(url)
+        if parsed_url.netloc.lower() == "cdn.tsetmc.com":
+            search_match = __import__("re").fullmatch(r"/api/Instrument/GetInstrumentSearch/(.+)", parsed_url.path)
+            chart_match = __import__("re").fullmatch(r"/api/ClosingPrice/GetChartData/(\\d+)/D", parsed_url.path)
+            if search_match:
+                symbol = unquote(search_match.group(1))
+                request_url = worker_base + "/search/" + quote(symbol, safe="")
+            elif chart_match:
+                request_url = worker_base + "/chart/" + chart_match.group(1) + "/D"
+            else:
+                raise RuntimeError("TSETMC Worker does not support this upstream endpoint")
     for attempt in range(1, 4):
         try:
-            response = session.get(url, headers=headers, timeout=(10, 25))
+            response = session.get(request_url, headers=headers, timeout=(10, 25))
             if response.status_code in (408, 425, 429, 500, 502, 503, 504):
                 raise RuntimeError("transient HTTP " + str(response.status_code))
             response.raise_for_status()
