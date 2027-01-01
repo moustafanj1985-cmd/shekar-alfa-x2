@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from curl_cffi import requests
 from candle_validation import validate_daily_cache_payload
+from advanced_technical import aggregate_complete_bars, calculate_prz, monthly_heikin_ashi, validate_adjusted_history
 
 BASE = "https://research.agah.com/backend"
 URLS = {
@@ -504,7 +505,7 @@ def numeric_field(row, *keys):
     return None
 
 
-def technical_analysis(candles, relative_volume=None):
+def technical_analysis(candles, relative_volume=None, volume_candles=None):
     # Score-based daily setup: trend, structure, momentum, volume and candle quality.
     bars = [c for c in candles if not c.get("partial") and all(isinstance(c.get(k), (int, float)) and c.get(k) > 0
                                      for k in ("open", "high", "low", "close"))
@@ -512,14 +513,26 @@ def technical_analysis(candles, relative_volume=None):
     if len(bars) < 50:
         return {"available": False, "reason": "برای ارزیابی معتبر حداقل ۵۰ کندل کامل OHLC لازم است"}
     closes = [float(c["close"]) for c in bars]
-    vols = [float(c["volume"]) for c in bars if isinstance(c.get("volume"), (int, float)) and c["volume"] > 0]
+    raw_by_date = {str(c.get("time"))[:10]: c for c in (volume_candles or candles)
+                   if isinstance(c, dict) and c.get("time")}
+    volumes_aligned = []
+    for candle in bars:
+        raw = raw_by_date.get(str(candle.get("time"))[:10]) or {}
+        value = raw.get("volume")
+        volumes_aligned.append(float(value) if isinstance(value, (int, float)) and value > 0 else None)
     lastbar = bars[-1]
     last = closes[-1]
     sma20 = sum(closes[-20:]) / 20
     sma50 = sum(closes[-50:]) / 50
     sma20_prev = sum(closes[-21:-1]) / 20
-    vol_avg20 = sum(vols[-21:-1]) / 20 if len(vols) >= 21 else None
-    relvol = (vols[-1] / vol_avg20 if vol_avg20 and vol_avg20 > 0 else
+    prior20 = [v for v in volumes_aligned[-21:-1] if v is not None]
+    prior30 = [v for v in volumes_aligned[-31:-1] if v is not None]
+    vol_avg20 = sum(prior20) / 20 if len(prior20) == 20 else None
+    vol_avg30 = sum(prior30) / 30 if len(prior30) == 30 else None
+    last_volume = volumes_aligned[-1] if volumes_aligned else None
+    relvol20 = last_volume / vol_avg20 if last_volume and vol_avg20 else None
+    relvol30 = last_volume / vol_avg30 if last_volume and vol_avg30 else None
+    relvol = (relvol20 if relvol20 is not None else
               float(relative_volume) if isinstance(relative_volume, (int, float)) and relative_volume > 0 else None)
 
     changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
@@ -584,25 +597,17 @@ def technical_analysis(candles, relative_volume=None):
 
     high20 = max(float(c["high"]) for c in bars[-21:-1])
     low20 = min(float(c["low"]) for c in bars[-21:-1])
-    weekly_bars = []
-    for candle in bars:
-        try:
-            dt = datetime.strptime(str(candle["time"])[:10], "%Y-%m-%d").date()
-            iso = dt.isocalendar()
-            week_key = (iso.year, iso.week)
-        except Exception:
-            continue
-        if weekly_bars and weekly_bars[-1][0] == week_key:
-            weekly_bars[-1] = (week_key, float(candle["close"]))
-        else:
-            weekly_bars.append((week_key, float(candle["close"])))
-    weekly_closes = [x[1] for x in weekly_bars]
+    weekly_bars = aggregate_complete_bars(bars, "weekly")
+    weekly_closes = [float(x["close"]) for x in weekly_bars]
     weekly_sma10 = sum(weekly_closes[-10:]) / 10 if len(weekly_closes) >= 10 else None
     weekly_sma20 = sum(weekly_closes[-20:]) / 20 if len(weekly_closes) >= 20 else None
     weekly_trend_pass = bool(weekly_sma10 is not None and weekly_sma20 is not None
                              and weekly_closes[-1] > weekly_sma10 > weekly_sma20)
     weekly_change4w = ((weekly_closes[-1] / weekly_closes[-5] - 1) * 100
                        if len(weekly_closes) >= 5 and weekly_closes[-5] else None)
+    monthly_ha = monthly_heikin_ashi(bars)
+    support_snapshot = support_resistance(bars)
+    prz = calculate_prz(bars, support_snapshot.get("supports") if support_snapshot.get("available") else [])
 
     # Structural pullback model adapted from the supplied 15-session formula.
     # This project stores candles oldest-first; the supplied formula indexes newest-first.
@@ -674,8 +679,11 @@ def technical_analysis(candles, relative_volume=None):
         "available": True, "candleCount": len(bars), "lastClose": last,
         "sma20": sma20, "sma50": sma50, "rsi14": rsi,
         "macd": macd_line, "macdSignal": signal, "high20Previous": high20,
-        "volumeAvg20": vol_avg20, "relativeVolume20": relvol if vol_avg20 is not None else None,
-        "relativeVolume30": relvol,
+        "volumeAvg20": vol_avg20, "relativeVolume20": relvol20,
+        "volumeAvg30": vol_avg30, "relativeVolume30": relvol30,
+        "priceBasis": "adjusted", "volumeBasis": "raw",
+        "monthlyHeikinAshi": monthly_ha, "monthlyHeikinAshiPass": bool(monthly_ha.get("trendPass")),
+        "prz": prz, "przPass": bool(prz.get("available") and prz.get("confluence") and prz.get("nearZone")),
         "closeLocation": close_location, "bullishCandle": bullish_candle, "adx14": adx,
         "weeklySma10": weekly_sma10, "weeklySma20": weekly_sma20,
         "weeklyTrendPass": weekly_trend_pass, "weeklyChange4wPct": weekly_change4w,
@@ -1537,7 +1545,8 @@ def main():
             continue
         candle_path = Path("data/candles") / (str(isin) + ".json")
         candles = live_candles_by_isin.get(isin) or []
-        if not candles and candle_path.exists():
+        adjusted_candles = []
+        if candle_path.exists():
             try:
                 payload = json.loads(candle_path.read_text(encoding="utf-8"))
                 cache_is_valid_daily, cache_reason = validate_daily_cache_payload(
@@ -1545,16 +1554,31 @@ def main():
                     max_age_days=4, min_count=50,
                 )
                 if cache_is_valid_daily:
-                    candles = payload["candles"]
-                else:
-                    print(
-                        "DAILY_CACHE_REJECTED", str(isin),
-                        str(cache_reason)[:160], flush=True,
+                    if not candles:
+                        candles = payload["candles"]
+                    candidate_adjusted = payload.get("adjustedCandles") or []
+                    adjusted_ok, adjusted_reason = validate_adjusted_history(
+                        candidate_adjusted, market_date, min_count=50, max_age_days=4,
                     )
-            except Exception:
-                candles = []
+                    if adjusted_ok:
+                        adjusted_candles = candidate_adjusted
+                    else:
+                        print("ADJUSTED_CACHE_REJECTED", str(isin), str(adjusted_reason)[:160], flush=True)
+                else:
+                    print("DAILY_CACHE_REJECTED", str(isin), str(cache_reason)[:160], flush=True)
+            except Exception as exc:
+                print("DAILY_CACHE_READ_ERROR", str(isin), str(exc)[:160], flush=True)
         candles_by_isin[isin] = candles
-        tech = technical_analysis(candles, row.get("suspiciousValue"))
+        if adjusted_candles:
+            tech = technical_analysis(
+                adjusted_candles, row.get("suspiciousValue"), volume_candles=candles,
+            )
+        else:
+            tech = {
+                "available": False,
+                "reason": "تاریخچه تعدیل‌شده معتبر و تازه برای تحلیل تکنیکال در دسترس نیست",
+                "priceBasis": "adjusted_unavailable",
+            }
         industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats, market_context)
         tech["baseTechnicalPass"] = bool(tech.get("technicalPass"))
         tech["baseFinalPass"] = bool(tech.get("finalPass"))
