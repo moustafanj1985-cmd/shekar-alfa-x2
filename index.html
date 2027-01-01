@@ -1023,11 +1023,25 @@ async function loadLiveDailyHistory(x,days=3650){
  const cached=liveDailyCache[key];
  if(cached&&Date.now()-cached.at<300000){x.candles=cached.candles;x.candleSource='اتصال درخواستی به بورس‌ویو مفید';x.candleUpdatedAt=cached.atIso;return cached.candles;}
  if(liveDailyLoading[key])return liveDailyLoading[key];
+ const useStaticArchive=async reason=>{
+  const archiveUrl='/data/candles/'+encodeURIComponent(key)+'.json';
+  const archiveResponse=await fetch(archiveUrl,{cache:'no-store',credentials:'omit',headers:{Accept:'application/json'}});
+  if(!archiveResponse.ok)throw new Error('دریافت زنده ناموفق بود ('+String(reason||'خطای نامشخص')+') و آرشیو روزانه محلی هم در دسترس نیست؛ HTTP '+archiveResponse.status);
+  const archive=await archiveResponse.json();
+  const checked=validateDailyCandlePayload(archive,key);
+  if(!checked.ok)throw new Error('دریافت زنده ناموفق بود ('+String(reason||'خطای نامشخص')+')؛ آرشیو محلی معتبر نیست: '+checked.reason);
+  x.candles=checked.candles;x.candleSource='آرشیو روزانه ذخیره‌شده بورس‌ویو مفید';x.candleUpdatedAt=archive.fetchedAtUtc||new Date().toISOString();x.candleFreshness=checked.freshness;
+  liveDailyCache[key]={candles:checked.candles,at:Date.now(),atIso:x.candleUpdatedAt};
+  return checked.candles;
+ };
  liveDailyLoading[key]=(async()=>{
   const url=TSETMC_PROXY_BASE+'/history/'+encodeURIComponent(key)+'?days='+Math.max(90,Math.min(3650,Number(days)||3650));
-  const response=await fetch(url,{cache:'no-store',mode:'cors',credentials:'omit',headers:{Accept:'application/json'}});
-  if(!response.ok)throw new Error('سرویس تاریخچه بورس‌ویو پاسخ نداد؛ HTTP '+response.status);
-  const payload=await response.json();
+  let payload;
+  try{
+   const response=await fetch(url,{cache:'no-store',mode:'cors',credentials:'omit',headers:{Accept:'application/json'}});
+   if(!response.ok)return await useStaticArchive('HTTP '+response.status);
+   payload=await response.json();
+  }catch(error){return await useStaticArchive(String(error?.message||error));}
   const toBars=source=>{
    if(!source||source.s!=='ok'||!Array.isArray(source.t)||!source.t.length)return [];
    const arrays=['o','h','l','c'];
@@ -1041,7 +1055,7 @@ async function loadLiveDailyHistory(x,days=3650){
   let candles=toBars(payload.raw),sourceLabel='بورس‌ویو مفید (OHLC خام)';
   if(candles.length<3){candles=toBars(payload.adjusted);sourceLabel='بورس‌ویو مفید (OHLC تعدیل‌شده)';}
   const unique=[...new Map(candles.map(b=>[b.time,b])).values()];
-  if(unique.length<20)throw new Error('تاریخچه زنده کمتر از ۲۰ کندل معتبر دارد؛ تعداد: '+unique.length);
+  if(unique.length<20)return await useStaticArchive('تاریخچه زنده کمتر از ۲۰ کندل معتبر دارد؛ تعداد: '+unique.length);
   const latest=unique.at(-1).time;
   const marketDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const result={isin:key,dataVersion:4,interval:'daily',frequencyValidated:true,marketDate,candleCount:unique.length,candles:unique};
