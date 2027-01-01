@@ -558,6 +558,7 @@ def main():
         except Exception:
             pass
     same_market_day = previous_status.get("marketDate") == market_date
+    missing_only = os.environ.get("CANDLE_MISSING_ONLY", "").strip().lower() in {"1", "true", "yes"}
     instrument_map = {}
     if INSTRUMENT_MAP_FILE.exists():
         try:
@@ -580,6 +581,10 @@ def main():
             continue
         total += 1
         target = CANDLE_DIR / (isin + ".json")
+        # Backfill mode is deliberately non-destructive: never overwrite an existing archive file.
+        if missing_only and target.exists():
+            skipped += 1
+            continue
         if same_market_day and target.exists():
             try:
                 cached = json.loads(target.read_text(encoding="utf-8"))
@@ -756,6 +761,9 @@ def main():
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
         "source": "Mofid Bourse View public quotes/history OHLC by ISIN",
         "marketSymbols": len(market), "attempted": total,
+        "runMode": "missing-only" if missing_only else "full-refresh",
+        "preexistingFilesSkipped": skipped if missing_only else 0,
+        "missingFilesAttempted": len(pending),
         "successfulSymbols": success,
         "symbolsWith3PlusValidDailyCandles": sum(
             1 for row in market
@@ -785,7 +793,7 @@ def main():
         "insufficientHistoryCount": len(insufficient_history),
         "staleCacheCount": len(stale_cache),
         "staleCache": stale_cache[:100],
-        "freshCoveragePercent": round((success / total) * 100, 1) if total else 0,
+        "freshCoveragePercent": round((success / max(1, total - skipped)) * 100, 1) if total > skipped else 0,
         "degraded": bool(stale_cache) or bool(failed),
         "insufficientHistory": insufficient_history[:100], "marketIndexCount": len(market_indices),
         "sectorIndexCount": len(sector_indices),
@@ -799,7 +807,7 @@ def main():
     }
     STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(status, ensure_ascii=False))
-    eligible_total = total - len(insufficient_history)
+    eligible_total = total - skipped - len(insufficient_history)
     usable_with_recent_cache = success + len(stale_cache)
     required_coverage = max(1, int(eligible_total * 0.70)) if eligible_total else 0
     if eligible_total > 0 and usable_with_recent_cache < required_coverage:
