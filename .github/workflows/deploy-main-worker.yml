@@ -1,6 +1,9 @@
 name: Deploy Shekar Alfa X2 Worker
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -50,5 +53,5 @@ jobs:
           grep -q "شکار سرخطی X2" app-index.html
           HEALTH="$(curl --fail --silent --show-error --max-time 20 "$PROXY_URL/health")"
           echo "$HEALTH" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("service") == "shekar-tsetmc-proxy", d; print("Proxy health: OK")'
-          HISTORY="$(curl --fail --silent --show-error --max-time 40 "$PROXY_URL/history/IRO1SSCO0001?days=90")"
-          echo "$HISTORY" | python -c 'import json,sys; d=json.load(sys.stdin); raw=d.get("raw") or {}; adj=d.get("adjusted") or {}; assert d.get("isin")=="IRO1SSCO0001" and raw.get("s")=="ok" and adj.get("s")=="ok", d; assert len(raw.get("t") or [])>=3 and len(adj.get("t") or [])>=3, d; print("Daily OHLC: OK; raw=" + str(len(raw["t"])) + "; adjusted=" + str(len(adj["t"])))'
+          HISTORY="$(curl --fail --silent --show-error --max-time 40 "$PROXY_URL/history/IRO1NBEH0001?days=90")"
+          echo "$HISTORY" | python -c 'import json,sys; d=json.load(sys.stdin); raw=d.get("raw") or {}; adj=d.get("adjusted") or {}; assert d.get("isin")=="IRO1NBEH0001" and raw.get("s")=="ok" and adj.get("s")=="ok", d; assert len(raw.get("t") or [])>=3 and len(adj.get("t") or [])>=3, d; print("Daily OHLC: OK; raw=" + str(len(raw["t"])) + "; adjusted=" + str(len(adj["t"])))'
