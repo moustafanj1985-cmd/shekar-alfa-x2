@@ -1126,36 +1126,6 @@ async function drawSelectedChart(){
    candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
   }catch(error){
    if(requestId!==chartRequestId)return;
-   const fallback=Array.isArray(x.candles)?x.candles.filter(c=>{
-    if(!c||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.time||'')))return false;
-    const v=['open','high','low','close'].map(k=>Number(c[k]));
-    return v.every(n=>Number.isFinite(n)&&n>0)&&Number(c.low)<=Math.min(Number(c.open),Number(c.close))&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Number(c.high);
-   }):[];
-   if(fallback.length>=3){
-    x.candles=fallback;candleCache[x.id]=fallback;candleCacheLoaded[x.id]=true;
-    x.candleSource=x.candleSource||'آرشیو قبلی market.json';
-   }else{
-    $('priceChart').innerHTML='<p class="warn">دریافت تاریخچه زنده ناموفق بود و کندل کافی در داده پشتیبان پیدا نشد: '+esc(error.message)+'</p>';
-    $('indicatorReadout').innerHTML='';return;
-   }
-  }
- }else if(candleCacheLoaded[x.id]){x.candles=candleCache[x.id]||[]}
- if(requestId!==chartRequestId)return;
-   const fallback=Array.isArray(x.candles)?x.candles.filter(c=>{
-    if(!c||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.time||'')))return false;
-    const v=['open','high','low','close'].map(k=>Number(c[k]));
-    return v.every(n=>Number.isFinite(n)&&n>0)&&Number(c.low)<=Math.min(Number(c.open),Number(c.close))&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Number(c.high);
-   }):[];
-   if(fallback.length>=3){
-    x.candles=fallback;candleCache[x.id]=fallback;candleCacheLoaded[x.id]=true;
-    x.candleSource=x.candleSource||'آرشیو قبلی market.json';
-   }else{
-    $('priceChart').innerHTML='<p class="warn">کندل قابل‌نمایش در آرشیو پیدا نشد: '+esc(error.message)+'</p>';
-    $('indicatorReadout').innerHTML='';return;
-   }
-  }
- }else if(candleCacheLoaded[x.id]){x.candles=candleCache[x.id]||[]}
- if(requestId!==chartRequestId)return;
  if(chartTimeframe==='1w'||chartTimeframe==='1mo'){
   const higherBars=aggregateDailyCandlesToHigher(x.candles,chartTimeframe);
   renderHigherTimeframeChart(x,chartTimeframe);
