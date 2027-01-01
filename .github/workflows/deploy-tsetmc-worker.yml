@@ -12,7 +12,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,6 +30,63 @@ jobs:
           URL="https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev"
           BODY="$(curl --fail --silent --show-error --max-time 20 "$URL/health")"
           echo "$BODY" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("service") == "shekar-tsetmc-proxy", d; print("Worker health: OK")'
+      - name: Probe live TSETMC symbol and candle endpoints
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import urllib.parse
+          import urllib.request
+
+          base = "https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev"
+          headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+
+          def get(path):
+              req = urllib.request.Request(base + path, headers=headers)
+              with urllib.request.urlopen(req, timeout=35) as response:
+                  raw = response.read().decode("utf-8")
+                  return json.loads(raw)
+
+          search = get("/tsetmc/Instrument/GetInstrumentSearch/" + urllib.parse.quote("فزر"))
+          def walk(value):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key.lower() in ("inscode", "ins_code", "instrumentcode") and str(item).isdigit():
+                          yield str(item)
+                      yield from walk(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      yield from walk(item)
+
+          codes = list(dict.fromkeys(walk(search)))
+          if not codes:
+              print("Symbol search response shape:")
+              print(json.dumps(search, ensure_ascii=False)[:5000])
+              raise SystemExit("Could not resolve فزر InsCode from TSETMC search response")
+          inscode = codes[0]
+          print("Resolved فزر InsCode:", inscode)
+
+          probes = {
+              "ChartData": f"/tsetmc/ClosingPrice/GetChartData/{inscode}/D",
+              "DailyList": f"/tsetmc/ClosingPrice/GetClosingPriceDailyList/{inscode}/0",
+              "InstrumentCalendar": f"/tsetmc/ClosingPrice/GetInstrumentCalendar/{inscode}",
+          }
+          for name, path in probes.items():
+              payload = get(path)
+              if payload is None or payload == {} or payload == []:
+                  raise SystemExit(name + " returned an empty JSON payload")
+              if isinstance(payload, dict):
+                  print(name, "OK; keys=", list(payload.keys())[:35])
+                  for key, value in payload.items():
+                      if isinstance(value, list):
+                          sample = value[0] if value else None
+                          print(" ", key, "records=", len(value), "first_record_keys=", list(sample.keys())[:35] if isinstance(sample, dict) else type(sample).__name__)
+              elif isinstance(payload, list):
+                  sample = payload[0] if payload else None
+                  print(name, "OK; records=", len(payload), "first_record_keys=", list(sample.keys())[:35] if isinstance(sample, dict) else type(sample).__name__)
+              else:
+                  print(name, "OK; type=", type(payload).__name__)
+          PY
       - name: Verify daily OHLC history by ISIN
         run: |
           set -euo pipefail
