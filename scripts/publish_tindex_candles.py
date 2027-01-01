@@ -754,6 +754,24 @@ def main():
         "sectorIndices": sector_indices,
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
+    error_categories = {
+        "stale_history": sum("older than 4 calendar days" in item.get("error", "") for item in failed),
+        "empty_or_mismatched_arrays": sum("arrays are empty or have mismatched lengths" in item.get("error", "") for item in failed),
+        "insufficient_history": len(insufficient_history) + sum("INSUFFICIENT_HISTORY" in item.get("error", "") for item in failed),
+        "network_or_upstream": sum(
+            any(token in item.get("error", "").lower() for token in (
+                "timeout", "timed out", "http ", "upstream", "connection", "502", "503", "429"
+            )) for item in failed
+        ),
+        "other": 0,
+    }
+    error_categories["other"] = max(
+        0, len(failed) - error_categories["stale_history"]
+        - error_categories["empty_or_mismatched_arrays"]
+        - error_categories["insufficient_history"]
+        - error_categories["network_or_upstream"]
+    )
+
     status = {
         "dataVersion": DATA_VERSION, "interval": "daily",
         "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
@@ -790,6 +808,7 @@ def main():
             )
         ),
         "failedCount": len(failed),
+        "errorCategories": error_categories,
         "insufficientHistoryCount": len(insufficient_history),
         "staleCacheCount": len(stale_cache),
         "staleCache": stale_cache[:100],
@@ -811,10 +830,18 @@ def main():
     usable_with_recent_cache = success + len(stale_cache)
     required_coverage = max(1, int(eligible_total * 0.70)) if eligible_total else 0
     if eligible_total > 0 and usable_with_recent_cache < required_coverage:
-        raise RuntimeError(
+        message = (
             f"Only {success} fresh + {len(stale_cache)} recent cached / "
             f"{eligible_total} symbols have usable validated daily OHLC history"
         )
+        if missing_only:
+            # Missing-only backfills are incremental: publish every individually
+            # validated success and the failure report, then retry only files
+            # that remain absent on the next run. Never discard good partial work
+            # because the whole missing set did not reach the full-refresh threshold.
+            print("PARTIAL_BACKFILL_PUBLISH: " + message, flush=True)
+        else:
+            raise RuntimeError(message)
     if stale_cache:
         print(
             "DEGRADED_CACHE_FALLBACK: fresh={} recent_cached={} total_usable={}".format(
