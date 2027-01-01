@@ -684,6 +684,7 @@ def technical_analysis(candles, relative_volume=None, volume_candles=None):
         "priceBasis": "adjusted", "volumeBasis": "raw",
         "monthlyHeikinAshi": monthly_ha, "monthlyHeikinAshiPass": bool(monthly_ha.get("trendPass")),
         "prz": prz, "przPass": bool(prz.get("available") and prz.get("confluence") and prz.get("nearZone")),
+        "supportResistance": support_snapshot,
         "closeLocation": close_location, "bullishCandle": bullish_candle, "adx14": adx,
         "weeklySma10": weekly_sma10, "weeklySma20": weekly_sma20,
         "weeklyTrendPass": weekly_trend_pass, "weeklyChange4wPct": weekly_change4w,
@@ -1580,8 +1581,10 @@ def main():
                 "priceBasis": "adjusted_unavailable",
             }
         industry_context = get_industry_context(isin, screener_by_isin, sector_peer_stats, sector_index_stats, market_context)
-        tech["baseTechnicalPass"] = bool(tech.get("technicalPass"))
-        tech["baseFinalPass"] = bool(tech.get("finalPass"))
+        adjusted_latest_date = str(adjusted_candles[-1].get("time") or "") if adjusted_candles else ""
+        tech["adjustedCandleFresh"] = bool(adjusted_latest_date == market_date)
+        tech["baseTechnicalPass"] = bool(tech.get("technicalPass") and tech["adjustedCandleFresh"])
+        tech["baseFinalPass"] = bool(tech.get("finalPass") and tech["adjustedCandleFresh"])
         tech["marketContext"] = {
             "regime": market_context.get("regime"),
             "pass": market_context.get("pass"),
@@ -1627,25 +1630,10 @@ def main():
 
         # A pullback is "ready" only after price, flow, buyer power and liquidity confirm.
         screen_row = screener_by_isin.get(isin) or {}
-        live_low = numeric_field(row, "minPrice", "priceMin", "PriceMin", "pMin")
-        live_first = numeric_field(row, "firstPrice", "openingPrice", "FirstPrice", "pFirst")
-        live_close = numeric_field(row, "closingPriceToday", "closingPrice", "ClosingPriceToday", "pClosing")
-        live_last = numeric_field(row, "lastPrice", "LastPrice", "pDrCotVal")
-        live_high = numeric_field(row, "maxPrice", "priceMax", "PriceMax", "pMax")
-        if all(v is not None for v in (live_low, live_first, live_close, live_last, live_high)):
-            live_rebound = bool(
-                tech.get("pullbackSetupPass")
-                and tech.get("pullbackOldLow") is not None
-                and live_low > tech["pullbackOldLow"]
-                and live_low >= 0.99 * (tech.get("pullbackRecentLow") or live_low)
-                and live_last >= 1.015 * live_low
-                and live_last > live_first and live_last > live_close
-                and live_last <= 0.99 * live_high
-            )
-            rebound_source = "live_market"
-        else:
-            live_rebound = bool(tech.get("pullbackCandleReboundPass"))
-            rebound_source = "daily_candle" if live_rebound else "not_confirmed"
+        # Never compare raw live prices with adjusted historical support levels.
+        # Pullback confirmation therefore uses the latest complete adjusted daily candle.
+        live_rebound = bool(tech.get("pullbackCandleReboundPass"))
+        rebound_source = "adjusted_daily_candle" if live_rebound else "not_confirmed"
 
         flow_value = numeric_field(row, "maximumCashFlow", "MaximumCashFlow")
         if flow_value is None:
@@ -1729,7 +1717,7 @@ def main():
         tech["finalPass"] = bool(tech.get("baseFinalPass") and tech["marketPass"] and tech["industryPass"] and tech["candleFresh"] and tech["tradable"])
 
         technical_stats[isin] = tech
-        support_resistance_by_isin[isin] = support_resistance(candles)
+        support_resistance_by_isin[isin] = tech.get("supportResistance") or {"available": False, "reason": "adjusted history unavailable"}
 
     # Build true 45m/15m/5m bars from TSETMC trade records for pullback setups.
     intraday_candles = {}
