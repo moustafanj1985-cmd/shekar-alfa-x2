@@ -239,16 +239,16 @@ export default {
     }
 
     // Allowlisted TSETMC API proxy used by the static frontend to avoid browser CORS/network blocks.
-    const proxyPath = url.pathname.match(/^\\/tsetmc\\/(.+)$/);
+    const proxyPath = url.pathname.match(/^\/tsetmc\/(.+)$/);
     if (proxyPath) {
       let apiPath;
       try { apiPath = decodeURIComponent(proxyPath[1]); } catch { return json({ error: "invalid_path_encoding" }, 400); }
       const allowed =
-        /^Instrument\\/GetInstrumentSearch\\/[^/]{1,120}$/.test(apiPath) ||
-        /^ClosingPrice\\/GetChartData\\/\\d+\\/D$/.test(apiPath) ||
-        /^Trade\\/GetTrade\\/\\d+$/.test(apiPath) ||
-        /^Trade\\/GetTradeIntraDay\\/\\d+$/.test(apiPath) ||
-        /^Trade\\/GetTradeHistory\\/\\d+\\/\\d{8}\\/(?:true|false)$/.test(apiPath);
+        /^Instrument\/GetInstrumentSearch\/[^/]{1,120}$/.test(apiPath) ||
+        /^ClosingPrice\/GetChartData\/\d+\/D$/.test(apiPath) ||
+        /^Trade\/GetTrade\/\d+$/.test(apiPath) ||
+        /^Trade\/GetTradeIntraDay\/\d+$/.test(apiPath) ||
+        /^Trade\/GetTradeHistory\/\d+\/\d{8}\/(?:true|false)$/.test(apiPath);
       if (!allowed) return json({ error: "tsetmc_route_not_allowed" }, 404);
       const upstreamUrl = UPSTREAM + "/api/" + apiPath.split("/").map(encodeURIComponent).join("/");
       let lastError = "unknown";
