@@ -246,6 +246,8 @@ export default {
       const allowed =
         /^Instrument\/GetInstrumentSearch\/[^/]{1,120}$/.test(apiPath) ||
         /^ClosingPrice\/GetChartData\/\d+\/D$/.test(apiPath) ||
+        /^ClosingPrice\/GetClosingPriceDailyList\/\d+\/0$/.test(apiPath) ||
+        /^ClosingPrice\/GetInstrumentCalendar\/\d+$/.test(apiPath) ||
         /^Trade\/GetTrade\/\d+$/.test(apiPath) ||
         /^Trade\/GetTradeIntraDay\/\d+$/.test(apiPath) ||
         /^Trade\/GetTradeHistory\/\d+\/\d{8}\/(?:true|false)$/.test(apiPath);
