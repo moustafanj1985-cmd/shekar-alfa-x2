@@ -34,8 +34,9 @@ def aggregate_complete_bars(candles, period):
     for bar in bars:
         day = datetime.strptime(bar["time"], "%Y-%m-%d").date()
         if period == "weekly":
-            iso = day.isocalendar()
-            key = (iso.year, iso.week)
+            # Tehran exchange week runs Saturday through Wednesday.
+            week_start = day - __import__("datetime").timedelta(days=(day.weekday() - 5) % 7)
+            key = week_start.isoformat()
         elif period == "monthly":
             key = (day.year, day.month)
         else:
