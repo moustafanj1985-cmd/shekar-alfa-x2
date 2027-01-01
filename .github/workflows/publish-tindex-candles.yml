@@ -41,6 +41,7 @@ jobs:
           CANDLE_MISSING_ONLY: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.missing_only)) && 'true' || 'false' }}
           TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
+          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
         run: python scripts/publish_tindex_candles.py
       - name: Commit candle cache
         run: |
