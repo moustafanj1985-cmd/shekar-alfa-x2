@@ -1502,7 +1502,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   views.forEach(v=>{v.hidden=v.dataset.x2View!==name;});
   if(name==='opportunities'){
    const f=document.getElementById('filter');
-   if(f&&f.value!=='buyReady'){f.value='buyReady';f.dispatchEvent(new Event('change',{bubbles:true}));}
+   if(f&&f.value==='buyReady'){f.value='all';f.dispatchEvent(new Event('change',{bubbles:true}));}
   }
  }
  nav.addEventListener('click',e=>{const b=e.target.closest('[data-x2-tab]');if(b)activate(b.dataset.x2Tab);});
