@@ -407,24 +407,14 @@ async function writeIntradayArchive(key,item){
 async function loadIntradayForSelected(x,requestId,quiet=false,force=false,historySessions=20){
  // Always hydrate and validate the symbol's daily archive before deriving session dates.
  // Some market payloads omit per-symbol candles; without this step the intraday loop can run with zero sessions.
- if(!Array.isArray(x.candles)||x.candles.length<20){
-  try{
-   const archiveResponse=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
-   if(!archiveResponse.ok)throw new Error('HTTP '+archiveResponse.status);
-   const archivePayload=await archiveResponse.json();
-   const archiveCheck=validateDailyCandlePayload(archivePayload,x.id);
-   if(!archiveCheck.ok)throw new Error(archiveCheck.reason);
-   x.candles=archiveCheck.candles;
-   x.candleSource=archivePayload.source||'آرشیو کندل روزانه';
-   x.candleUpdatedAt=archivePayload.fetchedAtUtc||'';
-   x.candleFreshness=archiveCheck.freshness||null;
-   candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
-  }catch(archiveError){
-   const msg='آرشیو روزانه نماد برای تعیین جلسات درون‌روزی بارگذاری نشد: '+String(archiveError?.message||archiveError);
-   x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
-   if(!quiet)renderIntradayReadout(x);
-   return;
-  }
+ try{
+  await loadLiveDailyHistory(x,3650);
+  candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
+ }catch(liveError){
+  const msg='دریافت مستقیم تاریخچه روزانه از بورس‌ویو ناموفق بود: '+String(liveError?.message||liveError);
+  x.intraday={dailyConfirmed:true,historySessions,timeframes:Object.fromEntries(['240m','60m','45m','15m','5m'].map(k=>[k,{available:false,pass:false,reason:msg,candleCount:0}]))};
+  if(!quiet)renderIntradayReadout(x);
+  return;
  }
  const sessionDates=[...new Set((x.candles||[]).map(c=>String(c?.time||'').slice(0,10)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
  const dailyDate=sessionDates.at(-1)||'';
@@ -1130,18 +1120,27 @@ async function drawSelectedChart(){
  if(!x){$('priceChart').innerHTML='<p class="muted">نمادی انتخاب نشده است.</p>';$('indicatorReadout').innerHTML='';$('srReadout').innerHTML='—';return}
  $('symbolDetail').style.display='block';$('symbolDetailTitle').textContent='پرونده اختصاصی نماد '+x.name;
  if(!candleCacheLoaded[x.id]&&(!x.candles||x.candles.length<20)){
-  $('priceChart').innerHTML='<p class="muted">در حال دریافت تاریخچه کندلی '+esc(x.name)+'…</p>';
+  $('priceChart').innerHTML='<p class="muted">در حال دریافت مستقیم تاریخچه کندلی '+esc(x.name)+' از بورس‌ویو مفید…</p>';
   try{
-   const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   const payload=await response.json();
-   const checked=validateDailyCandlePayload(payload,x.id);
-   if(!checked.ok)throw new Error(checked.reason);
-   candleCache[x.id]=checked.candles;
-   candleCacheLoaded[x.id]=true;
-   x.candles=candleCache[x.id];x.candleSource=payload.source||'آرشیو کندل';x.candleUpdatedAt=payload.fetchedAtUtc||'';x.candleFreshness=checked.freshness||null;
+   await loadLiveDailyHistory(x,3650);
+   candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
   }catch(error){
    if(requestId!==chartRequestId)return;
+   const fallback=Array.isArray(x.candles)?x.candles.filter(c=>{
+    if(!c||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.time||'')))return false;
+    const v=['open','high','low','close'].map(k=>Number(c[k]));
+    return v.every(n=>Number.isFinite(n)&&n>0)&&Number(c.low)<=Math.min(Number(c.open),Number(c.close))&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&Number(c.low)<=Number(c.high);
+   }):[];
+   if(fallback.length>=3){
+    x.candles=fallback;candleCache[x.id]=fallback;candleCacheLoaded[x.id]=true;
+    x.candleSource=x.candleSource||'آرشیو قبلی market.json';
+   }else{
+    $('priceChart').innerHTML='<p class="warn">دریافت تاریخچه زنده ناموفق بود و کندل کافی در داده پشتیبان پیدا نشد: '+esc(error.message)+'</p>';
+    $('indicatorReadout').innerHTML='';return;
+   }
+  }
+ }else if(candleCacheLoaded[x.id]){x.candles=candleCache[x.id]||[]}
+ if(requestId!==chartRequestId)return;
    const fallback=Array.isArray(x.candles)?x.candles.filter(c=>{
     if(!c||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.time||'')))return false;
     const v=['open','high','low','close'].map(k=>Number(c[k]));
