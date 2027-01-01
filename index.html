@@ -227,20 +227,29 @@ function entryPlan(x){
 const TSETMC_PROXY_BASE='https://shekar-tsetmc-public-proxy.moustafa-nj1985.workers.dev';
 function tickerKey(v){return String(v||'').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,'')}
 async function tsetmcJson(url,timeoutMs=15000){
- const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ const directError=[];
+ const directController=new AbortController();
+ const directTimer=setTimeout(()=>directController.abort(),timeoutMs);
+ try{
+  // First attempt is deliberately sent by the user's browser/device to TSETMC.
+  const direct=await fetch(url,{cache:'no-store',mode:'cors',credentials:'omit',signal:directController.signal,headers:{Accept:'application/json, text/plain, */*'}});
+  if(!direct.ok)throw new Error('TSETMC HTTP '+direct.status);
+  return await direct.json();
+ }catch(error){
+  directError.push(error?.name==='AbortError'?'timeout':String(error?.message||error));
+ }finally{clearTimeout(directTimer);}
+ // Cloudflare proxy is only a fallback; the primary request above uses the phone's own internet/IP.
+ const proxyController=new AbortController();
+ const proxyTimer=setTimeout(()=>proxyController.abort(),timeoutMs);
  try{
   const routedUrl=String(url).startsWith('https://cdn.tsetmc.com/api/')?TSETMC_PROXY_BASE+'/tsetmc/'+String(url).slice('https://cdn.tsetmc.com/api/'.length):url;
-  const response=await fetch(routedUrl,{cache:'no-store',signal:controller.signal,headers:{Accept:'application/json, text/plain, */*'}});
-  if(!response.ok)throw new Error('TSETMC HTTP '+response.status);
+  const response=await fetch(routedUrl,{cache:'no-store',mode:'cors',credentials:'omit',signal:proxyController.signal,headers:{Accept:'application/json, text/plain, */*'}});
+  if(!response.ok)throw new Error('Proxy HTTP '+response.status);
   return await response.json();
  }catch(error){
-  if(error?.name==='AbortError')throw new Error('مهلت پاسخ TSETMC پس از '+Math.round(timeoutMs/1000)+' ثانیه تمام شد؛ درخواست از مرورگر گوشی پاسخ نگرفت.');
-  if(error instanceof TypeError)throw new Error('خطای شبکه یا CORS در اتصال مستقیم مرورگر گوشی به TSETMC: '+String(error.message||error));
-  throw error;
- }finally{
-  clearTimeout(timer);
- }
+  const fallback=error?.name==='AbortError'?'timeout':String(error?.message||error);
+  throw new Error('درخواست مستقیم از اینترنت گوشی به TSETMC موفق نشد ('+directError.join('; ')+')؛ مسیر جایگزین هم ناموفق بود ('+fallback+').');
+ }finally{clearTimeout(proxyTimer);}
 }
 async function resolveTsetmcInsCode(x){
  const symbol=tickerKey(x.name),isin=String(x.id||'').trim().toUpperCase();
