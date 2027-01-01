@@ -31,6 +31,8 @@ TIMEOUT = (4, 12)
 DATA_VERSION = 4
 SOURCE_RAW = "Mofid Bourse View quotes/history adjusted=false"
 SOURCE_ADJUSTED = "Mofid Bourse View quotes/history adjusted=true"
+SOURCE_BRSAPI_RAW = "BrsApi Candlestick type=2"
+SOURCE_BRSAPI_ADJUSTED = "BrsApi Candlestick type=3"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
@@ -507,30 +509,46 @@ def request_mofid_bundle(session, isin):
 
 
 def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None):
-    """Fetch validated raw and adjusted daily OHLCV by ISIN via the Cloudflare Worker."""
-    bundle = request_mofid_bundle(session, isin)
-    candles, cadence = decode_mofid_daily(
-        bundle["raw"], market_date, symbol, adjusted=False
-    )
-    adjusted_candles = []
-    adjusted_error = bundle.get("adjustedError")
-    if isinstance(bundle.get("adjusted"), dict):
+    """Fetch validated OHLCV from Mofid first, then BrsApi if Mofid has no usable raw history."""
+    try:
+        bundle = request_mofid_bundle(session, isin)
+        candles, cadence = decode_mofid_daily(
+            bundle["raw"], market_date, symbol, adjusted=False
+        )
+        adjusted_candles = []
+        adjusted_error = bundle.get("adjustedError")
+        if isinstance(bundle.get("adjusted"), dict):
+            try:
+                adjusted_candles, _ = decode_mofid_daily(
+                    bundle["adjusted"], market_date, symbol, adjusted=True
+                )
+            except Exception as exc:
+                adjusted_error = str(exc)[:220]
+        elif not adjusted_error:
+            adjusted_error = "Mofid Worker did not return adjusted candles"
+        return None, candles[-1300:], cadence, "Mofid-BourseView-OHLC", adjusted_candles, adjusted_error
+    except Exception as mofid_error:
+        print("MOFID_FALLBACK_BRSAPI symbol={} reason={}".format(
+            symbol, str(mofid_error)[:160]
+        ), flush=True)
+        raw_payload = request_brsapi_candles(session, symbol, 2)
+        candles, cadence = decode_brsapi_daily(raw_payload, symbol, 2, market_date)
+        adjusted_candles = []
+        adjusted_error = None
         try:
-            adjusted_candles, _ = decode_mofid_daily(
-                bundle["adjusted"], market_date, symbol, adjusted=True
+            adjusted_payload = request_brsapi_candles(session, symbol, 3)
+            adjusted_candles, _ = decode_brsapi_daily(
+                adjusted_payload, symbol, 3, market_date
             )
         except Exception as exc:
             adjusted_error = str(exc)[:220]
-    elif not adjusted_error:
-        adjusted_error = "Mofid Worker did not return adjusted candles"
-
-    return None, candles[-1300:], cadence, "Mofid-BourseView-OHLC", adjusted_candles, adjusted_error
+        return None, candles[-1300:], cadence, "BrsApi-Candlestick", adjusted_candles, adjusted_error
 
 
 def _valid_daily_file(path, isin, market_date, min_count=3):
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") != SOURCE_RAW:
+        if payload.get("dataVersion") != DATA_VERSION or payload.get("source") not in {SOURCE_RAW, SOURCE_BRSAPI_RAW}:
             return False
         valid, _ = validate_daily_cache_payload(
             payload, expected_isin=isin, market_date=market_date,
@@ -595,8 +613,8 @@ def main():
                 cache_valid = (
                     cache_valid
                     and cached.get("dataVersion") == DATA_VERSION
-                    and cached.get("source") == SOURCE_RAW
-                    and cached.get("adjustedSource") == SOURCE_ADJUSTED
+                    and cached.get("source") in {SOURCE_RAW, SOURCE_BRSAPI_RAW}
+                    and cached.get("adjustedSource") in {SOURCE_ADJUSTED, SOURCE_BRSAPI_ADJUSTED}
                     and int(cached.get("adjustedCandleCount") or 0) >= 3
                 )
                 if cache_valid and cached.get("marketDate") == market_date:
@@ -632,8 +650,11 @@ def main():
                 "isin": isin, "symbol": symbol, "insCode": ins_code,
                 "marketDate": market_date,
                 "latestCandleDate": candles[-1]["time"],
-                "source": SOURCE_RAW,
-                "adjustedSource": SOURCE_ADJUSTED if adjusted_candles else None,
+                "source": SOURCE_BRSAPI_RAW if provider == "BrsApi-Candlestick" else SOURCE_RAW,
+                "adjustedSource": (
+                    SOURCE_BRSAPI_ADJUSTED if provider == "BrsApi-Candlestick" and adjusted_candles
+                    else SOURCE_ADJUSTED if adjusted_candles else None
+                ),
                 "adjustedCandleCount": len(adjusted_candles),
                 "adjustedCandles": adjusted_candles,
                 "adjustedError": adjusted_error,
@@ -777,7 +798,7 @@ def main():
         "frequencyValidation": "at least 3 unique daily bars; median calendar gap <= 4.5 days; recent minimum scales with observed history span",
         "marketDate": market_date,
         "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "source": "Mofid Bourse View public quotes/history OHLC by ISIN",
+        "source": "Mofid Bourse View with BrsApi Candlestick fallback",
         "marketSymbols": len(market), "attempted": total,
         "runMode": "missing-only" if missing_only else "full-refresh",
         "preexistingFilesSkipped": skipped if missing_only else 0,
