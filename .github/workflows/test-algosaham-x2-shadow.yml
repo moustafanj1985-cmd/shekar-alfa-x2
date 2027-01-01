@@ -1,0 +1,21 @@
+name: Validate Algosaham X2 shadow filter
+on:
+  push:
+    branches: [feature/algosaham-x2-shadow]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shadow-filter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile comparison utility
+        run: python -m py_compile scripts/compare_x2_shadow_exports.py scripts/test_compare_x2_shadow_exports.py
+      - name: Test export comparison
+        run: python -m unittest scripts/test_compare_x2_shadow_exports.py -v
