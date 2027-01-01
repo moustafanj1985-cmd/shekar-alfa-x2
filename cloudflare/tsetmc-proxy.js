@@ -238,6 +238,50 @@ export default {
       }
     }
 
+    // Allowlisted TSETMC API proxy used by the static frontend to avoid browser CORS/network blocks.
+    const proxyPath = url.pathname.match(/^\\/tsetmc\\/(.+)$/);
+    if (proxyPath) {
+      let apiPath;
+      try { apiPath = decodeURIComponent(proxyPath[1]); } catch { return json({ error: "invalid_path_encoding" }, 400); }
+      const allowed =
+        /^Instrument\\/GetInstrumentSearch\\/[^/]{1,120}$/.test(apiPath) ||
+        /^ClosingPrice\\/GetChartData\\/\\d+\\/D$/.test(apiPath) ||
+        /^Trade\\/GetTrade\\/\\d+$/.test(apiPath) ||
+        /^Trade\\/GetTradeIntraDay\\/\\d+$/.test(apiPath) ||
+        /^Trade\\/GetTradeHistory\\/\\d+\\/\\d{8}\\/(?:true|false)$/.test(apiPath);
+      if (!allowed) return json({ error: "tsetmc_route_not_allowed" }, 404);
+      const upstreamUrl = UPSTREAM + "/api/" + apiPath.split("/").map(encodeURIComponent).join("/");
+      let lastError = "unknown";
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const upstream = await fetch(upstreamUrl, {
+            headers: {
+              "accept": "application/json, text/plain, */*",
+              "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+              "referer": "https://www.tsetmc.com/",
+              "origin": "https://www.tsetmc.com",
+            },
+            signal: AbortSignal.timeout(15000),
+          });
+          const body = await upstream.text();
+          if (upstream.ok) {
+            try { JSON.parse(body); return new Response(body, { status: 200, headers: {
+              "content-type": "application/json; charset=utf-8",
+              "access-control-allow-origin": "*",
+              "cache-control": "no-store",
+              "x-upstream-provider": "tsetmc-public-cdn",
+              "x-upstream-attempt": String(attempt),
+            }}); } catch { lastError = "TSETMC returned non-JSON: " + body.slice(0,160); }
+          } else {
+            lastError = "TSETMC HTTP " + upstream.status + ": " + body.slice(0,160);
+            if (![429,500,502,503,504].includes(upstream.status)) break;
+          }
+        } catch (error) { lastError = String(error).slice(0,220); }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve,500));
+      }
+      return json({ error: "upstream_unavailable", provider: "TSETMC public CDN", attempts: 2, detail: lastError }, 502);
+    }
+
     let upstreamUrl;
     let cacheTtl = 0;
 
