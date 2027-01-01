@@ -61,6 +61,10 @@
     stat('تأیید ۳روزه',fmt(x.confirmDays)+' از ۳')+stat('امتیاز تکنیکال',fmt(t.score)+'/۱۰۰')+
     stat('RSI(14)',fmt(t.rsi14))+stat('MACD',t.macdState?esc(t.macdState):fmt(t.macd))+
     stat('روند هفتگی',t.weeklyTrendPass===true?'صعودی':t.weeklyTrendPass===false?'تأییدنشده':'داده ندارد')+
+    stat('هیکن‌آشی ماهانه',t.monthlyHeikinAshi?.available?(t.monthlyHeikinAshi.trendPass?'صعودی':'تأییدنشده'):'داده ندارد')+
+    stat('تازگی کندل تعدیل‌شده',t.adjustedCandleFresh===true?'به‌روز':t.adjustedCandleFresh===false?'قدیمی/ناموجود':'نامشخص')+
+    stat('وضعیت PRZ',t.prz?.confluence?(t.prz.nearZone?'نزدیک ناحیه':'ناحیه دور از قیمت'):'هم‌پوشانی تأیید نشد')+
+    stat('مرکز PRZ',t.prz?.center?fmt(t.prz.center)+' ریال':'—')+
     stat('حجم نسبی ۳۰روزه',fmt(t.relativeVolume30)+'×')+
     stat('حمایت‌های نزدیک',levelText(sr.supports)+' ریال')+stat('مقاومت‌های نزدیک',levelText(sr.resistances)+' ریال')+
     stat('محدوده ورود محاسباتی',plan?.low?fmt(plan.low)+' تا '+fmt(plan.high)+' ریال':'—')+
