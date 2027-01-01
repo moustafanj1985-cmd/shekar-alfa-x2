@@ -1,5 +1,10 @@
 name: Legacy daily OHLC archive (manual only)
 on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "30 9 * * 0-4"
   workflow_dispatch:
     inputs:
       missing_only:
