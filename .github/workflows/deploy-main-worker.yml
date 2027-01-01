@@ -27,11 +27,17 @@ jobs:
           test -s dist/_headers
           grep -F "https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev" dist/_headers
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Deploy main app Worker
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
           command: deploy --name shekar-alfa-x2 --assets ./dist --compatibility-date 2026-12-17
 
       - name: Verify deployed app CSP and proxy
