@@ -1043,7 +1043,8 @@ async function loadLiveDailyHistory(x,days=3650){
   const unique=[...new Map(candles.map(b=>[b.time,b])).values()];
   if(unique.length<20)throw new Error('تاریخچه زنده کمتر از ۲۰ کندل معتبر دارد؛ تعداد: '+unique.length);
   const latest=unique.at(-1).time;
-  const result={isin:key,dataVersion:4,interval:'daily',frequencyValidated:true,marketDate:latest,candleCount:unique.length,candles:unique};
+  const marketDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const result={isin:key,dataVersion:4,interval:'daily',frequencyValidated:true,marketDate,candleCount:unique.length,candles:unique};
   const checked=validateDailyCandlePayload(result,key);
   if(!checked.ok)throw new Error('اعتبارسنجی تاریخچه زنده رد شد: '+checked.reason);
   x.candles=checked.candles;x.candleSource=sourceLabel;x.candleUpdatedAt=new Date().toISOString();x.candleFreshness=checked.freshness;
