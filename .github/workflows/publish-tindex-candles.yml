@@ -1,6 +1,12 @@
 name: Publish daily OHLC cache
 on:
   workflow_dispatch:
+    inputs:
+      missing_only:
+        description: "Only fetch symbols whose candle archive file is missing; preserve existing files"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -32,6 +38,7 @@ jobs:
         timeout-minutes: 55
         env:
           DAILY_CANDLE_WORKERS: "2"
+          CANDLE_MISSING_ONLY: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.missing_only)) && 'true' || 'false' }}
           TSETMC_WORKER_URL: https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev
           MARKET_PROXY_URL: ${{ secrets.MARKET_PROXY_URL }}
         run: python scripts/publish_tindex_candles.py
