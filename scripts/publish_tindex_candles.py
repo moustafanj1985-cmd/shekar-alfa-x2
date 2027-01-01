@@ -528,11 +528,24 @@ def fetch_symbol_daily(session, symbol, isin, market_date, cached_ins_code=None)
             adjusted_error = "Mofid Worker did not return adjusted candles"
         return None, candles[-1300:], cadence, "Mofid-BourseView-OHLC", adjusted_candles, adjusted_error
     except Exception as mofid_error:
+        api_key = (os.environ.get("BRS_API_KEY") or "").strip()
+        if not api_key:
+            raise RuntimeError(
+                "Mofid Bourse View failed; BrsApi fallback skipped because BRS_API_KEY is not configured: "
+                + str(mofid_error)[:180]
+            ) from mofid_error
         print("MOFID_FALLBACK_BRSAPI symbol={} reason={}".format(
             symbol, str(mofid_error)[:160]
         ), flush=True)
-        raw_payload = request_brsapi_candles(session, symbol, 2)
-        candles, cadence = decode_brsapi_daily(raw_payload, symbol, 2, market_date)
+        try:
+            raw_payload = request_brsapi_candles(session, symbol, 2)
+            candles, cadence = decode_brsapi_daily(raw_payload, symbol, 2, market_date)
+        except Exception as brs_error:
+            raise RuntimeError(
+                "Mofid failed: {}; BrsApi fallback failed: {}".format(
+                    str(mofid_error)[:100], str(brs_error)[:120]
+                )
+            ) from brs_error
         adjusted_candles = []
         adjusted_error = None
         try:
@@ -659,7 +672,7 @@ def main():
                 "adjustedCandles": adjusted_candles,
                 "adjustedError": adjusted_error,
                 "interval": "daily", "historyRange": "up-to-3650-calendar-days",
-                "provider": "Mofid Bourse View OHLC by ISIN",
+                "provider": ("BrsApi Candlestick fallback" if provider == "BrsApi-Candlestick" else "Mofid Bourse View OHLC by ISIN"),
                 "frequencyValidated": True, "cadence": cadence,
                 "fetchedAtUtc": datetime.now(timezone.utc).isoformat(),
                 "candleCount": len(candles), "candles": candles,
