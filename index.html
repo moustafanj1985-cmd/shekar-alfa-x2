@@ -635,15 +635,8 @@ function intradaySessionCandleCounts(x){
  return {date:targetDate,counts,total:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
 async function ensureIntradayForScan(x,historySessions=5){
- if(!x.candles||x.candles.length<20){
-  const response=await fetch('./data/candles/'+encodeURIComponent(x.id)+'.json?v='+Date.now(),{cache:'no-store'});
-  if(!response.ok)throw new Error('تاریخچه روزانه دریافت نشد؛ HTTP '+response.status);
-  const payload=await response.json();
-  const checked=validateDailyCandlePayload(payload,x.id);
-  if(!checked.ok)throw new Error(checked.reason);
-  x.candles=checked.candles;
-  x.candleSource=payload.source||'منبع روزانه';
- }
+ await loadLiveDailyHistory(x,3650);
+ candleCache[x.id]=x.candles;candleCacheLoaded[x.id]=true;
  if(!x.candles?.length)throw new Error('تاریخچه روزانه موجود نیست');
  const dailyDate=String(x.candles.at(-1)?.time||'').slice(0,10);
  if(!dailyDate)throw new Error('تاریخ آخرین کندل روزانه نامعتبر است');
@@ -1032,6 +1025,44 @@ function renderHigherTimeframeChart(x,tf){
  const ma=(n,col)=>'<polyline fill="none" stroke="'+col+'" stroke-width="2" points="'+avg(n).map((v,i)=>v===null?'':X(i)+','+Y(v)).filter(Boolean).join(' ')+'"/>';
  $('priceChart').innerHTML='<div class="muted">نمودار '+label+' | تجمیع کندل‌های واقعی روزانه | آخرین '+fmt(bars.length)+' کندل</div><svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:700px;background:#0d1726;border-radius:9px"><g stroke="#34445c" stroke-dasharray="3 5"><line x1="'+p+'" x2="'+(W-p)+'" y1="'+(H/2)+'" y2="'+(H/2)+'"/></g>'+shapes+ma(20,'#ffd16c')+ma(50,'#72b7ff')+'</svg>'+renderVolumePanel(bars,'حجم معاملات '+label)+'<div class="muted">میانگین متحرک ۲۰ و ۵۰ دوره‌ای؛ هر کندل از OHLC و حجم روزانه همان هفته/ماه ساخته شده است.</div>';
 }
+const liveDailyCache={};const liveDailyLoading={};
+
+async function loadLiveDailyHistory(x,days=3650){
+ const key=String(x?.id||'').toUpperCase();
+ if(!/^[A-Z0-9]{12}$/.test(key))throw new Error('شناسه ISIN نماد معتبر نیست');
+ const cached=liveDailyCache[key];
+ if(cached&&Date.now()-cached.at<300000){x.candles=cached.candles;x.candleSource='اتصال درخواستی به بورس‌ویو مفید';x.candleUpdatedAt=cached.atIso;return cached.candles;}
+ if(liveDailyLoading[key])return liveDailyLoading[key];
+ liveDailyLoading[key]=(async()=>{
+  const url=TSETMC_PROXY_BASE+'/history/'+encodeURIComponent(key)+'?days='+Math.max(90,Math.min(3650,Number(days)||3650));
+  const response=await fetch(url,{cache:'no-store',mode:'cors',credentials:'omit',headers:{Accept:'application/json'}});
+  if(!response.ok)throw new Error('سرویس تاریخچه بورس‌ویو پاسخ نداد؛ HTTP '+response.status);
+  const payload=await response.json();
+  const toBars=source=>{
+   if(!source||source.s!=='ok'||!Array.isArray(source.t)||!source.t.length)return [];
+   const arrays=['o','h','l','c'];
+   if(arrays.some(k=>!Array.isArray(source[k])||source[k].length!==source.t.length))return [];
+   const dateFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'});
+   return source.t.map((stamp,i)=>{
+    const time=dateFmt.format(new Date(Number(stamp)*1000));
+    return {time,open:Number(source.o[i]),high:Number(source.h[i]),low:Number(source.l[i]),close:Number(source.c[i]),volume:null};
+   }).filter(b=>/^\d{4}-\d{2}-\d{2}$/.test(b.time)&&['open','high','low','close'].every(k=>Number.isFinite(b[k])&&b[k]>0)&&b.low<=Math.min(b.open,b.close)&&b.high>=Math.max(b.open,b.close)&&b.low<=b.high).sort((a,b)=>a.time.localeCompare(b.time));
+  };
+  let candles=toBars(payload.raw),sourceLabel='بورس‌ویو مفید (OHLC خام)';
+  if(candles.length<3){candles=toBars(payload.adjusted);sourceLabel='بورس‌ویو مفید (OHLC تعدیل‌شده)';}
+  const unique=[...new Map(candles.map(b=>[b.time,b])).values()];
+  if(unique.length<20)throw new Error('تاریخچه زنده کمتر از ۲۰ کندل معتبر دارد؛ تعداد: '+unique.length);
+  const latest=unique.at(-1).time;
+  const result={isin:key,dataVersion:4,interval:'daily',frequencyValidated:true,marketDate:latest,candleCount:unique.length,candles:unique};
+  const checked=validateDailyCandlePayload(result,key);
+  if(!checked.ok)throw new Error('اعتبارسنجی تاریخچه زنده رد شد: '+checked.reason);
+  x.candles=checked.candles;x.candleSource=sourceLabel;x.candleUpdatedAt=new Date().toISOString();x.candleFreshness=checked.freshness;
+  liveDailyCache[key]={candles:checked.candles,at:Date.now(),atIso:x.candleUpdatedAt};
+  return checked.candles;
+ })().finally(()=>{delete liveDailyLoading[key];});
+ return liveDailyLoading[key];
+}
+
 function validateDailyCandlePayload(payload,expectedIsin){
   if(!payload||![2,3,4].includes(Number(payload.dataVersion))||payload.interval!=='daily'||payload.frequencyValidated!==true)
    return {ok:false,reason:'نسخه یا نوع داده روزانه تأیید نشده است؛ فایل قدیمی/هفتگی رد شد.'};
