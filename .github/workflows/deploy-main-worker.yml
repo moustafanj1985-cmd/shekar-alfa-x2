@@ -1,0 +1,51 @@
+name: Deploy Shekar Alfa X2 Worker
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-shekar-alfa-x2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Build allowlisted static bundle
+        run: |
+          chmod +x scripts/build_cloudflare_site.sh
+          ./scripts/build_cloudflare_site.sh
+          test -s dist/index.html
+          test -s dist/_headers
+          grep -F "https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev" dist/_headers
+
+      - name: Deploy main app Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --name shekar-alfa-x2 --assets ./dist --compatibility-date 2026-12-17
+
+      - name: Verify deployed app CSP and proxy
+        run: |
+          set -euo pipefail
+          APP_URL="https://shekar-alfa-x2.moustafa-nj1985.workers.dev"
+          PROXY_URL="https://shekar-tsetmc-proxy.moustafa-nj1985.workers.dev"
+          curl --fail --silent --show-error --max-time 25 -D app-headers.txt "$APP_URL/" -o app-index.html
+          grep -qi "shekar-tsetmc-proxy.moustafa-nj1985.workers.dev" app-headers.txt
+          grep -q "شکار سرخطی X2" app-index.html
+          HEALTH="$(curl --fail --silent --show-error --max-time 20 "$PROXY_URL/health")"
+          echo "$HEALTH" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("service") == "shekar-tsetmc-proxy", d; print("Proxy health: OK")'
+          HISTORY="$(curl --fail --silent --show-error --max-time 40 "$PROXY_URL/history/IRO1SSCO0001?days=90")"
+          echo "$HISTORY" | python -c 'import json,sys; d=json.load(sys.stdin); raw=d.get("raw") or {}; adj=d.get("adjusted") or {}; assert d.get("isin")=="IRO1SSCO0001" and raw.get("s")=="ok" and adj.get("s")=="ok", d; assert len(raw.get("t") or [])>=3 and len(adj.get("t") or [])>=3, d; print("Daily OHLC: OK; raw=" + str(len(raw["t"])) + "; adjusted=" + str(len(adj["t"])))'
