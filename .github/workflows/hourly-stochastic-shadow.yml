@@ -1,0 +1,26 @@
+name: Hourly stochastic shadow tests
+
+on:
+  push:
+    branches:
+      - feature/hourly-stochastic-entry-shadow
+    paths:
+      - "scripts/stochastic_hourly.py"
+      - "tests/test_stochastic_hourly.py"
+      - ".github/workflows/hourly-stochastic-shadow.yml"
+  pull_request:
+    paths:
+      - "scripts/stochastic_hourly.py"
+      - "tests/test_stochastic_hourly.py"
+      - ".github/workflows/hourly-stochastic-shadow.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run hourly stochastic unit tests
+        run: python -m unittest discover -s tests -p 'test_stochastic_hourly.py' -v
