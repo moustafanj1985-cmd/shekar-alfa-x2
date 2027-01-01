@@ -1,4 +1,4 @@
-name: Publish daily OHLC cache
+name: Legacy daily OHLC archive (manual only)
 on:
   workflow_dispatch:
     inputs:
@@ -7,13 +7,6 @@ on:
         required: false
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths:
-      - "scripts/publish_tindex_candles.py"
-      - ".github/workflows/publish-tindex-candles.yml"
-  schedule:
-    - cron: "15 9 * * 0-3,6"
 permissions:
   contents: write
 concurrency:
