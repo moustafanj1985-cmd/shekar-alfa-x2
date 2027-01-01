@@ -33,6 +33,8 @@
 (cfield2_title)="تعداد/میانگین ۳ماه";
 (cfield3)=[is5]>0&&[is6]>0?Math.round([is5]/[is6]*100)/100:0;
 (cfield3_title)="میانگین حجم ۳/۱۲ماه";
+(cfield4)=[is1]>0&&[is2]>0?Math.round([is1]/[is2]*100)/100:0;
+(cfield4_title)="میانگین ارزش ۳/۱۲ماه";
 true==([is5]>0&&(tvol)>=2*[is5]&&[is1]>0&&(tval)>=[is1]&&(ct).Buy_CountI>0&&(ct).Sell_CountI>0&&(ct).Buy_I_Volume>(ct).Sell_I_Volume&&((ct).Buy_I_Volume/(ct).Buy_CountI)/((ct).Sell_I_Volume/(ct).Sell_CountI)>=1.5)
 ```
 
