@@ -10,16 +10,14 @@ test -s "$ROOT/index.html"
 test -s "$ROOT/watchlist-details.js"
 test -s "$ROOT/data/market.json"
 test -s "$ROOT/data/candles-status.json"
-test -d "$ROOT/data/candles"
 
 rm -rf "$OUT"
-mkdir -p "$OUT/data/candles"
+mkdir -p "$OUT/data"
 cp "$ROOT/index.html" "$ROOT/watchlist-details.js" "$OUT/"
 cp "$ROOT/data/market.json" "$ROOT/data/candles-status.json" "$OUT/data/"
 if [ -s "$ROOT/data/source-status.json" ]; then
   cp "$ROOT/data/source-status.json" "$OUT/data/"
 fi
-cp -R "$ROOT/data/candles/." "$OUT/data/candles/"
 cp "$ROOT/_headers" "$OUT/_headers"
 
 # Fail closed if any unexpected runtime/private file entered the public bundle.
