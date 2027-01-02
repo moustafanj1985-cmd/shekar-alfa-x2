@@ -1,1 +1,1 @@
-{"status":"success","lastAttemptAtUtc":"2027-01-02T09:13:39.878257+00:00","lastSuccessAtUtc":"2027-01-02T09:13:39.878257+00:00","lastSuccessMarketDate":"2027-01-02","marketSource":"Agah market/instrumentInfo","marketCount":731,"error":null}
+{"status":"failed","lastAttemptAtUtc":"2027-01-02T09:37:16.913680+00:00","lastSuccessAtUtc":"2027-01-02T09:13:39.878257+00:00","lastSuccessMarketDate":"2027-01-02","marketSource":"Agah market/instrumentInfo","marketCount":731,"error":"screener_data: request or JSON validation failed (Timeout)"}
